@@ -105,13 +105,44 @@ def on_yllapitaja(ctx):
 
 @bot.command(name="ohje")
 async def ohje(ctx):
-    embed = discord.Embed(title="Botin komennot", color=0x9146FF)
-    embed.add_field(name="!aseta", value="Asettaa nykyisen kanavan ilmoituskanavaksi.", inline=False)
-    embed.add_field(name="!lisää <nimi>", value="Lisää Twitch-striimaajan seurantaan.", inline=False)
-    embed.add_field(name="!poista <nimi>", value="Poistaa striimaajan seurannasta.", inline=False)
-    embed.add_field(name="!lista", value="Näyttää kaikki seuratut striimaajat.", inline=False)
-    embed.add_field(name="!nollaa", value="Poistaa kaikki asetukset tältä palvelimelta.", inline=False)
-    embed.set_footer(text="Vain ylläpitäjät voivat muokata asetuksia.")
+    embed = discord.Embed(
+        title="📢 Striimibotin Ohjeet",
+        description="Alla olevat komennot vaativat **Ylläpitäjä**-oikeudet.",
+        color=0x9146FF
+    )
+    
+    embed.add_field(
+        name="🔧 !aseta", 
+        value="Määrittää **tämän kanavan** paikaksi, johon ilmoitukset tulevat.", 
+        inline=False
+    )
+    
+    embed.add_field(
+        name="➕ !lisää [nimi]", 
+        value="Lisää striimaajan seurantaan.\nEsim: `!lisää shroud`", 
+        inline=False
+    )
+    
+    embed.add_field(
+        name="🗑️ !poista [nimi]", 
+        value="Lopettaa striimaajan seuraamisen tällä serverillä.", 
+        inline=False
+    )
+    
+    embed.add_field(
+        name="🧹 !nollaa", 
+        value="Tyhjentää kaikki asetukset tältä serveriltä.", 
+        inline=False
+    )
+    
+    embed.add_field(
+        name="📋 !lista", 
+        value="Näyttää listan kaikista striimaajista. (Kaikille avoin)", 
+        inline=False
+    )
+    
+    embed.set_footer(text="Botti tarkistaa striimit minuutin välein.")
+    
     await ctx.send(embed=embed)
 
 @bot.command(name="aseta")
@@ -172,6 +203,7 @@ async def poista_striimaaja(ctx, nimi: str = None):
 
 @bot.command(name="lista")
 async def listaa_striimaajat(ctx):
+    # HUOM: Tässä EI OLE ylläpitäjä-tarkistusta, joten se on kaikille avoin.
     doc = await asetukset_col.find_one({"_id": ctx.guild.id})
     
     if not doc or "striimaajat" not in doc or len(doc["striimaajat"]) == 0:

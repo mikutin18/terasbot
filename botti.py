@@ -16,7 +16,6 @@ def home():
     return "Botti on hengissä!"
 
 def run_flask():
-    # Render käyttää oletuksena porttia 10000
     port = int(os.environ.get("PORT", 10000))
     app.run(host='0.0.0.0', port=port)
 
@@ -55,7 +54,6 @@ bot.ensimmainen_kierros = True
 # --- APUFUNKTIOT ---
 
 def pilko_listaan(lista, koko):
-    """Jakaa pitkän listan pienempiin palasiin (max 100 kpl Twitchiä varten)"""
     for i in range(0, len(lista), koko):
         yield lista[i:i + koko]
 
@@ -116,6 +114,12 @@ async def ohje(ctx):
         value="Määrittää **tämän kanavan** paikaksi, johon ilmoitukset tulevat.", 
         inline=False
     )
+
+    embed.add_field(
+        name="💬 !viesti [teksti]", 
+        value="Muokkaa ilmoitusviestiä. Voit käyttää `{nimi}` ja `{peli}`.\nEsim: `!viesti @everyone {nimi} striimaa nyt peliä {peli}!`", 
+        inline=False
+    )
     
     embed.add_field(
         name="➕ !lisää [nimi]", 
@@ -142,7 +146,6 @@ async def ohje(ctx):
     )
     
     embed.set_footer(text="Botti tarkistaa striimit minuutin välein.")
-    
     await ctx.send(embed=embed)
 
 @bot.command(name="aseta")
@@ -156,6 +159,21 @@ async def aseta_kanava(ctx):
         upsert=True
     )
     await ctx.send(f"✅ Ilmoitukset lähetetään nyt kanavalle: {ctx.channel.mention}")
+
+@bot.command(name="viesti")
+async def aseta_viesti(ctx, *, uusi_viesti: str = None):
+    if not on_yllapitaja(ctx):
+        return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
+    
+    if not uusi_viesti:
+        return await ctx.send("⚠️ Anna uusi viesti. Voit käyttää: `{nimi}` ja `{peli}`.\nEsim: `!viesti @everyone {nimi} aloitti striimin pelaten peliä {peli}!`")
+
+    await asetukset_col.update_one(
+        {"_id": ctx.guild.id}, 
+        {"$set": {"live_viesti": uusi_viesti}}, 
+        upsert=True
+    )
+    await ctx.send(f"✅ Ilmoitusviesti päivitetty:\n> {uusi_viesti}")
 
 @bot.command(name="lisää")
 async def lisaa_striimaaja(ctx, nimi: str = None):
@@ -203,7 +221,6 @@ async def poista_striimaaja(ctx, nimi: str = None):
 
 @bot.command(name="lista")
 async def listaa_striimaajat(ctx):
-    # HUOM: Tässä EI OLE ylläpitäjä-tarkistusta, joten se on kaikille avoin.
     doc = await asetukset_col.find_one({"_id": ctx.guild.id})
     
     if not doc or "striimaajat" not in doc or len(doc["striimaajat"]) == 0:
@@ -244,83 +261,68 @@ async def nollaa_tiedot(ctx):
 async def tarkistuskierros():
     try:
         async with aiohttp.ClientSession() as session:
-            # 1. Haetaan token
             token = await hae_uusi_twitch_token(session)
             if not token: return
 
-            # 2. Kerätään kaikki seurattavat yhteen listaan
             cursor = asetukset_col.find({})
             kaikki_palvelimet = await cursor.to_list(length=None)
             
             uniikit_striimaajat = set()
-            server_map = {} # Palvelin ID -> Asetukset
+            server_map = {} 
 
             for doc in kaikki_palvelimet:
                 pid = doc["_id"]
                 server_map[pid] = doc
                 for s in doc.get("striimaajat", []):
-                    uniikit_striimaajat.add(s.lower()) # Varmistetaan pienet kirjaimet
+                    uniikit_striimaajat.add(s.lower())
 
             if not uniikit_striimaajat:
-                return # Ei ketään seurannassa
+                return 
 
-            # Muutetaan set -> listaksi käsittelyä varten
             seurattavat_lista = list(uniikit_striimaajat)
-            online_tiedot = {} # Tähän kerätään kaikki, jotka OVAT livessä
+            online_tiedot = {} 
 
-            # 3. BATCH-HAKU: Kysytään 100 kerrallaan
-            # Twitch sallii max 100 'user_login' parametria yhdessä pyynnössä
             url = "https://api.twitch.tv/helix/streams"
             headers = { "Client-Id": TWITCH_CLIENT_ID, "Authorization": f"Bearer {token}" }
 
             for chunk in pilko_listaan(seurattavat_lista, 100):
-                # Rakennetaan parametrit: ?user_login=ninja&user_login=shroud...
                 params = [("user_login", nimi) for nimi in chunk]
                 
                 try:
                     async with session.get(url, headers=headers, params=params) as res:
                         if res.status == 200:
                             data = await res.json()
-                            # Tallennetaan löydetyt striimit sanakirjaan (nimi -> tiedot)
                             for s in data.get("data", []):
                                 user_login = s["user_login"].lower()
                                 online_tiedot[user_login] = {
                                     "otsikko": s["title"],
                                     "peli": s["game_name"],
                                     "kuva": s["thumbnail_url"].replace("{width}x{height}", "1280x720"),
-                                    "login": s["user_login"] # Oikea kirjoitusasu
+                                    "login": s["user_login"]
                                 }
                 except Exception as e:
                     print(f"⚠️ Virhe Twitch-haussa: {e}")
 
-            # 4. KÄYDÄÄN LÄPI KAIKKI SEURATTAVAT JA PÄÄTELLÄÄN TILA
             for nimi in seurattavat_lista:
-                # Onko nimi online-listalla?
                 on_livessa = nimi in online_tiedot
-                
-                # Haetaan vanha tila tietokannasta
                 tila_doc = await tilat_col.find_one({"_id": nimi})
                 aiempi_tila = tila_doc["tila"] if tila_doc else "offline"
 
-                # --- LOGIIKKA: OFFLINE -> LIVE ---
                 if on_livessa:
                     striimi_data = online_tiedot[nimi]
-                    
-                    # Jos aiemmin offline TAI botin eka kierros
                     uusi_tila = True
                     if bot.ensimmainen_kierros: uusi_tila = False
 
                     if aiempi_tila == "offline" and uusi_tila:
                         print(f"🚀 {nimi} aloitti liven!")
                         
-                        # Lähetetään ilmoitukset oikeille kanaville
                         for pid, tiedot in server_map.items():
                             if nimi in tiedot.get("striimaajat", []):
                                 kanava_id = tiedot.get("kanava_id")
                                 if kanava_id:
                                     kanava = bot.get_channel(kanava_id)
                                     if kanava:
-                                        # Rakennetaan viesti
+                                        # HAETAAN KUSTOMOITU VIESTI TAI OLETUS
                                         kustomoitu = tiedot.get("live_viesti", "@everyone **{nimi}** on nyt LIVE! 🔴")
                                         viesti_teksti = kustomoitu.replace("{nimi}", striimi_data["login"]).replace("{peli}", striimi_data["peli"])
                                         
@@ -332,11 +334,9 @@ async def tarkistuskierros():
                                         try: await kanava.send(content=viesti_teksti, embed=embed)
                                         except: pass 
                     
-                    # Päivitetään tietokantaan, että on nyt LIVE
                     if aiempi_tila != "live":
                         await tilat_col.update_one({"_id": nimi}, {"$set": {"tila": "live"}}, upsert=True)
 
-                # --- LOGIIKKA: LIVE -> OFFLINE ---
                 else:
                     if aiempi_tila == "live":
                         print(f"🏁 {nimi} lopetti.")
@@ -360,12 +360,9 @@ async def tarkistuskierros():
     
     bot.ensimmainen_kierros = False
 
-# --- KÄYNNISTYS ---
-
 if __name__ == "__main__":
     if not DISCORD_BOT_TOKEN:
-        print("⚠️ VIRHE: DISCORD_TOKEN puuttuu! Tarkista .env tiedosto.")
+        print("⚠️ VIRHE: DISCORD_TOKEN puuttuu!")
     else:
         keep_alive() 
-        print("🌐 Keep-alive palvelin käynnistetty.")
         bot.run(DISCORD_BOT_TOKEN)

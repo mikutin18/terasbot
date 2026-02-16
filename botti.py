@@ -36,8 +36,8 @@ MONGO_CONNECTION_STRING = os.getenv("MONGO_URL")
 intents = discord.Intents.default()
 intents.message_content = True
 # Lisätty presence ja members, jotta botti näkyy varmemmin online-tilassa
-intents.presences = True 
-intents.members = True
+intents.presences = False 
+intents.members = False
 
 bot = commands.Bot(command_prefix='!', intents=intents)
 
@@ -198,4 +198,5 @@ if __name__ == "__main__":
     else:
         keep_alive() # Käynnistää web-palvelimen taustalle
         print("🌐 Keep-alive palvelin käynnistetty.")
+
         bot.run(DISCORD_BOT_TOKEN)

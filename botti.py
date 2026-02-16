@@ -36,12 +36,12 @@ MONGO_CONNECTION_STRING = os.getenv("MONGO_URL")
 intents = discord.Intents.default()
 intents.message_content = True
 # Lisätty presence ja members, jotta botti näkyy varmemmin online-tilassa
-intents.presences = False 
-intents.members = False
+intents.presences = True 
+intents.members = True
 
 bot = commands.Bot(command_prefix='!', intents=intents)
 
-# Tietokantayhteys (siirretty tarkistus hieman alemmaksi jotta se tulostuu logeihin)
+# Tietokantayhteys
 mongo_client = AsyncIOMotorClient(MONGO_CONNECTION_STRING)
 db = mongo_client["twitch_botti_db"]
 asetukset_col = db["asetukset"]
@@ -115,8 +115,115 @@ async def on_ready():
     if not tarkistuskierros.is_running():
         tarkistuskierros.start()
 
-# (Säästetty tilaa: tässä kohtaa koodissasi olevat komennot !aseta, !lisää jne. pysyvät täysin samoina)
-# --- LISÄÄ TÄHÄN KAIKKI KOMENTOSI (ohjeet, aseta, lisää, poista, nollaa, lista) ---
+# --- KOMENNOT ALKAVAT TÄSTÄ ---
+
+# Apufunktio: Tarkistaa onko käyttäjä Admin
+def on_yllapitaja(ctx):
+    return ctx.author.guild_permissions.administrator
+
+@bot.command(name="ohje")
+async def ohje(ctx):
+    embed = discord.Embed(title="Botin komennot", color=0x9146FF)
+    embed.add_field(name="!aseta", value="Asettaa nykyisen kanavan ilmoituskanavaksi.", inline=False)
+    embed.add_field(name="!lisää <nimi>", value="Lisää Twitch-striimaajan seurantaan.", inline=False)
+    embed.add_field(name="!poista <nimi>", value="Poistaa striimaajan seurannasta.", inline=False)
+    embed.add_field(name="!lista", value="Näyttää kaikki seuratut striimaajat.", inline=False)
+    embed.add_field(name="!nollaa", value="Poistaa kaikki asetukset tältä palvelimelta.", inline=False)
+    embed.set_footer(text="Vain ylläpitäjät voivat muokata asetuksia.")
+    await ctx.send(embed=embed)
+
+@bot.command(name="aseta")
+async def aseta_kanava(ctx):
+    if not on_yllapitaja(ctx):
+        return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
+
+    await asetukset_col.update_one(
+        {"_id": ctx.guild.id}, 
+        {"$set": {"kanava_id": ctx.channel.id}}, 
+        upsert=True
+    )
+    await ctx.send(f"✅ Ilmoitukset lähetetään nyt kanavalle: {ctx.channel.mention}")
+
+@bot.command(name="lisää")
+async def lisaa_striimaaja(ctx, nimi: str = None):
+    if not on_yllapitaja(ctx):
+        return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
+    
+    if not nimi:
+        return await ctx.send("⚠️ Anna striimaajan nimi. Esim: `!lisää ninja`")
+
+    nimi = nimi.lower() 
+
+    await asetukset_col.update_one(
+        {"_id": ctx.guild.id},
+        {"$addToSet": {"striimaajat": nimi}},
+        upsert=True
+    )
+    
+    # Varmistetaan tila-dokumentti
+    await tilat_col.update_one(
+        {"_id": nimi},
+        {"$setOnInsert": {"tila": "offline"}},
+        upsert=True
+    )
+
+    await ctx.send(f"✅ Lisätty seurantaan: **{nimi}**")
+
+@bot.command(name="poista")
+async def poista_striimaaja(ctx, nimi: str = None):
+    if not on_yllapitaja(ctx):
+        return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
+
+    if not nimi:
+        return await ctx.send("⚠️ Anna striimaajan nimi. Esim: `!poista ninja`")
+
+    nimi = nimi.lower()
+
+    result = await asetukset_col.update_one(
+        {"_id": ctx.guild.id},
+        {"$pull": {"striimaajat": nimi}}
+    )
+
+    if result.modified_count > 0:
+        await ctx.send(f"🗑️ Poistettu seurannasta: **{nimi}**")
+    else:
+        await ctx.send(f"⚠️ Striimaajaa **{nimi}** ei löytynyt listalta.")
+
+@bot.command(name="lista")
+async def listaa_striimaajat(ctx):
+    doc = await asetukset_col.find_one({"_id": ctx.guild.id})
+    
+    if not doc or "striimaajat" not in doc or len(doc["striimaajat"]) == 0:
+        return await ctx.send("📭 Tällä palvelimella ei seurata ketään.")
+
+    striimaajat = doc["striimaajat"]
+    kanava_id = doc.get("kanava_id")
+    kanava_info = f"<#{kanava_id}>" if kanava_id else "Ei asetettu"
+
+    lista_str = ", ".join([f"`{s}`" for s in striimaajat])
+    
+    embed = discord.Embed(title="Seurattavat striimaajat", description=lista_str, color=0x00FF00)
+    embed.add_field(name="Ilmoituskanava", value=kanava_info)
+    
+    await ctx.send(embed=embed)
+
+@bot.command(name="nollaa")
+async def nollaa_tiedot(ctx):
+    if not on_yllapitaja(ctx):
+        return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
+
+    await ctx.send("⚠️ Oletko varma? Tämä poistaa kaikki striimaajat ja kanava-asetukset. Vastaa `kyllä` jatkaaksesi.")
+
+    def check(m):
+        return m.author == ctx.author and m.channel == ctx.channel and m.content.lower() == "kyllä"
+
+    try:
+        await bot.wait_for('message', check=check, timeout=15.0)
+    except:
+        return await ctx.send("❌ Aika loppui. Nollaus peruttu.")
+
+    await asetukset_col.delete_one({"_id": ctx.guild.id})
+    await ctx.send("💥 Kaikki asetukset nollattu tältä palvelimelta.")
 
 # --- TARKISTUSLOOPPI ---
 
@@ -198,5 +305,4 @@ if __name__ == "__main__":
     else:
         keep_alive() # Käynnistää web-palvelimen taustalle
         print("🌐 Keep-alive palvelin käynnistetty.")
-
         bot.run(DISCORD_BOT_TOKEN)

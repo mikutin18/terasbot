@@ -91,7 +91,7 @@ async def hae_uusi_twitch_token(session):
 async def on_ready():
     print("--- STATUS ---")
     print(f"✅ Kirjauduttu: {bot.user}")
-    print(f"✅ Tietokanta: AsyncIOMotorClient alustettu")
+    print(f"✅ Tietokanta: Alustettu")
     print("--------------")
     if not tarkistuskierros.is_running():
         tarkistuskierros.start()
@@ -111,37 +111,43 @@ async def ohje(ctx):
     
     embed.add_field(
         name="🔧 !aseta", 
-        value="Määrittää **tämän kanavan** paikaksi, johon ilmoitukset tulevat.", 
+        value="Määrittää **tämän kanavan** ilmoituspaikaksi.", 
         inline=False
     )
 
     embed.add_field(
         name="💬 !viesti [teksti]", 
-        value="Muokkaa ilmoitusviestiä. Voit käyttää `{nimi}` ja `{peli}`.\nEsim: `!viesti @everyone {nimi} striimaa nyt peliä {peli}!`", 
+        value="Muokkaa aloitusviestiä. Käytä `{nimi}` ja `{peli}`.", 
+        inline=False
+    )
+
+    embed.add_field(
+        name="🏁 !loppuviesti [teksti]", 
+        value="Muokkaa lopetusviestiä. Käytä `{nimi}`.", 
         inline=False
     )
     
     embed.add_field(
         name="➕ !lisää [nimi]", 
-        value="Lisää striimaajan seurantaan.\nEsim: `!lisää shroud`", 
+        value="Lisää striimaajan seurantaan.", 
         inline=False
     )
     
     embed.add_field(
         name="🗑️ !poista [nimi]", 
-        value="Lopettaa striimaajan seuraamisen tällä serverillä.", 
+        value="Poistaa striimaajan seurannasta.", 
         inline=False
     )
     
     embed.add_field(
         name="🧹 !nollaa", 
-        value="Tyhjentää kaikki asetukset tältä serveriltä.", 
+        value="Tyhjentää kaikki palvelimen asetukset.", 
         inline=False
     )
     
     embed.add_field(
         name="📋 !lista", 
-        value="Näyttää listan kaikista striimaajista. (Kaikille avoin)", 
+        value="Näyttää seuratut striimaajat. (Kaikille avoin)", 
         inline=False
     )
     
@@ -152,110 +158,75 @@ async def ohje(ctx):
 async def aseta_kanava(ctx):
     if not on_yllapitaja(ctx):
         return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
-
-    await asetukset_col.update_one(
-        {"_id": ctx.guild.id}, 
-        {"$set": {"kanava_id": ctx.channel.id}}, 
-        upsert=True
-    )
+    await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"kanava_id": ctx.channel.id}}, upsert=True)
     await ctx.send(f"✅ Ilmoitukset lähetetään nyt kanavalle: {ctx.channel.mention}")
 
 @bot.command(name="viesti")
 async def aseta_viesti(ctx, *, uusi_viesti: str = None):
     if not on_yllapitaja(ctx):
         return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
-    
     if not uusi_viesti:
-        return await ctx.send("⚠️ Anna uusi viesti. Voit käyttää: `{nimi}` ja `{peli}`.\nEsim: `!viesti @everyone {nimi} aloitti striimin pelaten peliä {peli}!`")
+        return await ctx.send("⚠️ Anna viesti. Käytä: `{nimi}` ja `{peli}`.")
+    await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"live_viesti": uusi_viesti}}, upsert=True)
+    await ctx.send(f"✅ Aloitusviesti päivitetty:\n> {uusi_viesti}")
 
-    await asetukset_col.update_one(
-        {"_id": ctx.guild.id}, 
-        {"$set": {"live_viesti": uusi_viesti}}, 
-        upsert=True
-    )
-    await ctx.send(f"✅ Ilmoitusviesti päivitetty:\n> {uusi_viesti}")
+@bot.command(name="loppuviesti")
+async def aseta_loppuviesti(ctx, *, uusi_viesti: str = None):
+    if not on_yllapitaja(ctx):
+        return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
+    if not uusi_viesti:
+        return await ctx.send("⚠️ Anna viesti. Käytä: `{nimi}`.")
+    await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"loppu_viesti": uusi_viesti}}, upsert=True)
+    await ctx.send(f"✅ Lopetusviesti päivitetty:\n> {uusi_viesti}")
 
 @bot.command(name="lisää")
 async def lisaa_striimaaja(ctx, nimi: str = None):
     if not on_yllapitaja(ctx):
         return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
-    
     if not nimi:
-        return await ctx.send("⚠️ Anna striimaajan nimi. Esim: `!lisää ninja`")
-
+        return await ctx.send("⚠️ Anna nimi. Esim: `!lisää ninja`")
     nimi = nimi.lower() 
-
-    await asetukset_col.update_one(
-        {"_id": ctx.guild.id},
-        {"$addToSet": {"striimaajat": nimi}},
-        upsert=True
-    )
-    
-    await tilat_col.update_one(
-        {"_id": nimi},
-        {"$setOnInsert": {"tila": "offline"}},
-        upsert=True
-    )
-
+    await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"striimaajat": nimi}}, upsert=True)
+    await tilat_col.update_one({"_id": nimi}, {"$setOnInsert": {"tila": "offline"}}, upsert=True)
     await ctx.send(f"✅ Lisätty seurantaan: **{nimi}**")
 
 @bot.command(name="poista")
 async def poista_striimaaja(ctx, nimi: str = None):
     if not on_yllapitaja(ctx):
         return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
-
     if not nimi:
-        return await ctx.send("⚠️ Anna striimaajan nimi. Esim: `!poista ninja`")
-
+        return await ctx.send("⚠️ Anna nimi. Esim: `!poista ninja`")
     nimi = nimi.lower()
-
-    result = await asetukset_col.update_one(
-        {"_id": ctx.guild.id},
-        {"$pull": {"striimaajat": nimi}}
-    )
-
+    result = await asetukset_col.update_one({"_id": ctx.guild.id}, {"$pull": {"striimaajat": nimi}})
     if result.modified_count > 0:
         await ctx.send(f"🗑️ Poistettu seurannasta: **{nimi}**")
     else:
-        await ctx.send(f"⚠️ Striimaajaa **{nimi}** ei löytynyt listalta.")
+        await ctx.send(f"⚠️ Striimaajaa **{nimi}** ei löytynyt.")
 
 @bot.command(name="lista")
 async def listaa_striimaajat(ctx):
     doc = await asetukset_col.find_one({"_id": ctx.guild.id})
-    
     if not doc or "striimaajat" not in doc or len(doc["striimaajat"]) == 0:
         return await ctx.send("📭 Tällä palvelimella ei seurata ketään.")
-
-    striimaajat = doc["striimaajat"]
+    lista_str = ", ".join([f"`{s}`" for s in doc["striimaajat"]])
     kanava_id = doc.get("kanava_id")
     kanava_info = f"<#{kanava_id}>" if kanava_id else "Ei asetettu"
-
-    lista_str = ", ".join([f"`{s}`" for s in striimaajat])
-    
     embed = discord.Embed(title="Seurattavat striimaajat", description=lista_str, color=0x00FF00)
     embed.add_field(name="Ilmoituskanava", value=kanava_info)
-    
     await ctx.send(embed=embed)
 
 @bot.command(name="nollaa")
 async def nollaa_tiedot(ctx):
     if not on_yllapitaja(ctx):
         return await ctx.send("⛔ Sinulla ei ole oikeuksia tähän komentoon.")
-
-    await ctx.send("⚠️ Oletko varma? Tämä poistaa kaikki striimaajat ja kanava-asetukset. Vastaa `kyllä` jatkaaksesi.")
-
-    def check(m):
-        return m.author == ctx.author and m.channel == ctx.channel and m.content.lower() == "kyllä"
-
-    try:
-        await bot.wait_for('message', check=check, timeout=15.0)
-    except:
-        return await ctx.send("❌ Aika loppui. Nollaus peruttu.")
-
+    await ctx.send("⚠️ Poistetaanko kaikki asetukset? Vastaa `kyllä` jatkaaksesi.")
+    def check(m): return m.author == ctx.author and m.channel == ctx.channel and m.content.lower() == "kyllä"
+    try: await bot.wait_for('message', check=check, timeout=15.0)
+    except: return await ctx.send("❌ Nollaus peruttu.")
     await asetukset_col.delete_one({"_id": ctx.guild.id})
-    await ctx.send("💥 Kaikki asetukset nollattu tältä palvelimelta.")
+    await ctx.send("💥 Kaikki asetukset nollattu.")
 
-# --- NOPEA TARKISTUSLOOPPI (BATCHING) ---
+# --- TARKISTUSLOOPPI ---
 
 @tasks.loop(seconds=60)
 async def tarkistuskierros():
@@ -263,45 +234,26 @@ async def tarkistuskierros():
         async with aiohttp.ClientSession() as session:
             token = await hae_uusi_twitch_token(session)
             if not token: return
-
             cursor = asetukset_col.find({})
             kaikki_palvelimet = await cursor.to_list(length=None)
-            
             uniikit_striimaajat = set()
             server_map = {} 
-
             for doc in kaikki_palvelimet:
-                pid = doc["_id"]
-                server_map[pid] = doc
-                for s in doc.get("striimaajat", []):
-                    uniikit_striimaajat.add(s.lower())
-
-            if not uniikit_striimaajat:
-                return 
-
+                server_map[doc["_id"]] = doc
+                for s in doc.get("striimaajat", []): uniikit_striimaajat.add(s.lower())
+            if not uniikit_striimaajat: return 
             seurattavat_lista = list(uniikit_striimaajat)
             online_tiedot = {} 
-
             url = "https://api.twitch.tv/helix/streams"
             headers = { "Client-Id": TWITCH_CLIENT_ID, "Authorization": f"Bearer {token}" }
-
             for chunk in pilko_listaan(seurattavat_lista, 100):
                 params = [("user_login", nimi) for nimi in chunk]
-                
-                try:
-                    async with session.get(url, headers=headers, params=params) as res:
-                        if res.status == 200:
-                            data = await res.json()
-                            for s in data.get("data", []):
-                                user_login = s["user_login"].lower()
-                                online_tiedot[user_login] = {
-                                    "otsikko": s["title"],
-                                    "peli": s["game_name"],
-                                    "kuva": s["thumbnail_url"].replace("{width}x{height}", "1280x720"),
-                                    "login": s["user_login"]
-                                }
-                except Exception as e:
-                    print(f"⚠️ Virhe Twitch-haussa: {e}")
+                async with session.get(url, headers=headers, params=params) as res:
+                    if res.status == 200:
+                        data = await res.json()
+                        for s in data.get("data", []):
+                            login = s["user_login"].lower()
+                            online_tiedot[login] = {"otsikko": s["title"], "peli": s["game_name"], "kuva": s["thumbnail_url"].replace("{width}x{height}", "1280x720"), "login": s["user_login"]}
 
             for nimi in seurattavat_lista:
                 on_livessa = nimi in online_tiedot
@@ -309,60 +261,36 @@ async def tarkistuskierros():
                 aiempi_tila = tila_doc["tila"] if tila_doc else "offline"
 
                 if on_livessa:
-                    striimi_data = online_tiedot[nimi]
-                    uusi_tila = True
-                    if bot.ensimmainen_kierros: uusi_tila = False
-
-                    if aiempi_tila == "offline" and uusi_tila:
-                        print(f"🚀 {nimi} aloitti liven!")
-                        
+                    s_data = online_tiedot[nimi]
+                    if aiempi_tila == "offline" and not bot.ensimmainen_kierros:
                         for pid, tiedot in server_map.items():
                             if nimi in tiedot.get("striimaajat", []):
-                                kanava_id = tiedot.get("kanava_id")
-                                if kanava_id:
-                                    kanava = bot.get_channel(kanava_id)
-                                    if kanava:
-                                        # HAETAAN KUSTOMOITU VIESTI TAI OLETUS
-                                        kustomoitu = tiedot.get("live_viesti", "@everyone **{nimi}** on nyt LIVE! 🔴")
-                                        viesti_teksti = kustomoitu.replace("{nimi}", striimi_data["login"]).replace("{peli}", striimi_data["peli"])
-                                        
-                                        embed = discord.Embed(title=striimi_data["login"], url=f"https://twitch.tv/{striimi_data['login']}", color=0x9146FF)
-                                        embed.description = f"**{striimi_data['otsikko']}**"
-                                        embed.set_image(url=striimi_data["kuva"])
-                                        embed.add_field(name="Peli", value=striimi_data["peli"])
-                                        
-                                        try: await kanava.send(content=viesti_teksti, embed=embed)
-                                        except: pass 
-                    
-                    if aiempi_tila != "live":
-                        await tilat_col.update_one({"_id": nimi}, {"$set": {"tila": "live"}}, upsert=True)
-
+                                kanava = bot.get_channel(tiedot.get("kanava_id"))
+                                if kanava:
+                                    pohja = tiedot.get("live_viesti", "@everyone **{nimi}** on nyt LIVE! 🔴")
+                                    teksti = pohja.replace("{nimi}", s_data["login"]).replace("{peli}", s_data["peli"])
+                                    embed = discord.Embed(title=s_data["login"], url=f"https://twitch.tv/{s_data['login']}", color=0x9146FF)
+                                    embed.description = f"**{s_data['otsikko']}**"
+                                    embed.set_image(url=s_data["kuva"])
+                                    embed.add_field(name="Peli", value=s_data["peli"])
+                                    try: await kanava.send(content=teksti, embed=embed)
+                                    except: pass
+                    if aiempi_tila != "live": await tilat_col.update_one({"_id": nimi}, {"$set": {"tila": "live"}}, upsert=True)
                 else:
                     if aiempi_tila == "live":
-                        print(f"🏁 {nimi} lopetti.")
-                        
                         if not bot.ensimmainen_kierros:
                             for pid, tiedot in server_map.items():
                                 if nimi in tiedot.get("striimaajat", []):
-                                    kanava_id = tiedot.get("kanava_id")
-                                    if kanava_id:
-                                        kanava = bot.get_channel(kanava_id)
-                                        if kanava:
-                                            naytto_nimi = nimi.capitalize()
-                                            embed = discord.Embed(description=f"🏁 **{naytto_nimi}** lopetti lähetyksen.", color=0x2B2D31)
-                                            try: await kanava.send(embed=embed)
-                                            except: pass
-
+                                    kanava = bot.get_channel(tiedot.get("kanava_id"))
+                                    if kanava:
+                                        pohja = tiedot.get("loppu_viesti", f"🏁 **{nimi.capitalize()}** lopetti lähetyksen.")
+                                        teksti = pohja.replace("{nimi}", nimi.capitalize())
+                                        try: await kanava.send(embed=discord.Embed(description=teksti, color=0x2B2D31))
+                                        except: pass
                         await tilat_col.update_one({"_id": nimi}, {"$set": {"tila": "offline"}}, upsert=True)
-
-    except Exception as e:
-        print(f"⚠️ Loop error: {e}")
-    
+    except Exception as e: print(f"⚠️ Loop error: {e}")
     bot.ensimmainen_kierros = False
 
 if __name__ == "__main__":
-    if not DISCORD_BOT_TOKEN:
-        print("⚠️ VIRHE: DISCORD_TOKEN puuttuu!")
-    else:
-        keep_alive() 
-        bot.run(DISCORD_BOT_TOKEN)
+    keep_alive() 
+    bot.run(DISCORD_BOT_TOKEN)

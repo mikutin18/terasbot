@@ -36,7 +36,6 @@ tilat_col = db["tilat"]
 bot.twitch_state = {"token": None, "vanhenee": None}
 bot.ensimmainen_kierros = True 
 
-# Kick vaatii usein selaimen kaltaiset otsikot
 KICK_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
 }
@@ -84,9 +83,26 @@ async def ohje(ctx):
     embed.add_field(name="➕ !yt_lisaa [nimi/ID]", value="Lisää YouTube-kanava.", inline=False)
     embed.add_field(name="👾 !twitch_lisaa [nimi]", value="Lisää Twitch-kanava.", inline=False)
     embed.add_field(name="🟢 !kick_lisaa [nimi]", value="Lisää Kick-kanava.", inline=False)
+    embed.add_field(name="📥 !massatuonti @Rooli", value="Lisää kaikki roolin jäsenet Twitch-seurantaan.", inline=False)
     embed.add_field(name="🗑️ !yt_poista [nimi]", value="Poista kanava listalta.", inline=False)
     embed.add_field(name="📋 !yt_lista", value="Listaa seurattavat kanavat.", inline=False)
     await ctx.send(embed=embed)
+
+@bot.command(name="massatuonti")
+async def massatuonti(ctx, role: discord.Role):
+    if not ctx.author.guild_permissions.administrator: 
+        return await ctx.send("❌ Vain ylläpitäjät.")
+    
+    await ctx.send(f"⏳ Tuodaan jäseniä roolista `{role.name}`... (Oletus: Twitch)")
+    lisatty = 0
+    for member in role.members:
+        # Käytetään Discord-nimeä Twitch-nimenä
+        nimi = member.name.lower()
+        uusi = {"nimi": nimi, "discord_id": member.id, "kanava_id": ctx.channel.id, "tyyppi": "twitch"}
+        await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi}}, upsert=True)
+        lisatty += 1
+    
+    await ctx.send(f"✅ Massatuonti valmis! Lisätty `{lisatty}` striimaajaa.")
 
 @bot.command(name="kick_lisaa")
 async def kick_lisaa(ctx, nimi: str, kayt: discord.Member = None):
@@ -97,7 +113,6 @@ async def kick_lisaa(ctx, nimi: str, kayt: discord.Member = None):
     await tilat_col.delete_one({"_id": f"{ctx.guild.id}_{nimi}"})
     await ctx.send(f"✅ Kick-kanava **{nimi}** lisätty seurantaan!")
 
-# (Pidin muut komennot ennallaan, mutta ne toimivat tässä koodissa)
 @bot.command(name="yt_lisaa")
 async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
     if not ctx.author.guild_permissions.administrator: return await ctx.send("❌ Vain ylläpitäjät.")
@@ -164,7 +179,6 @@ async def tarkistuskierros():
             
             for s in server.get("seurattavat", []):
                 try:
-                    # Yksilöllinen tunniste tietokantaan
                     tunniste = s.get('yt_id', s['nimi'])
                     tid = f"{guild.id}_{tunniste}"
                     
@@ -173,7 +187,7 @@ async def tarkistuskierros():
                     on_live = False
                     ldata = {}
 
-                    # --- YOUTUBE TARKISTUS ---
+                    # --- ALUSTAKOHTAISET TARKISTUKSET ---
                     if s.get("tyyppi") == "youtube":
                         api_url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={s['yt_id']}&key={YT_API_KEY}"
                         async with session.get(api_url) as res:
@@ -190,7 +204,6 @@ async def tarkistuskierros():
                                     on_live = True
                                     ldata = {"title": f"🔴 {s['nimi']} on LIVESSÄ!", "url": f"https://www.youtube.com/channel/{s['yt_id']}/live", "thumb": "https://i.ytimg.com/vi/Dummy/hqdefault.jpg"}
 
-                    # --- TWITCH TARKISTUS ---
                     elif s.get("tyyppi") == "twitch":
                         token = await hae_uusi_twitch_token(session)
                         if token:
@@ -204,7 +217,6 @@ async def tarkistuskierros():
                                         st = d["data"][0]
                                         ldata = {"title": st["title"], "url": f"https://www.twitch.tv/{s['nimi']}", "thumb": st["thumbnail_url"].replace("{width}", "1280").replace("{height}", "720")}
 
-                    # --- KICK TARKISTUS (UUSI) ---
                     elif s.get("tyyppi") == "kick":
                         kurl = f"https://kick.com/api/v1/channels/{s['nimi']}"
                         async with session.get(kurl, headers=KICK_HEADERS) as res:
@@ -213,30 +225,39 @@ async def tarkistuskierros():
                                 if kdata.get("livestream"):
                                     on_live = True
                                     ls = kdata["livestream"]
-                                    ldata = {
-                                        "title": ls.get("session_title", "Kick Live!"),
-                                        "url": f"https://kick.com/{s['nimi']}",
-                                        "thumb": ls.get("thumbnail", {}).get("url", "")
-                                    }
+                                    ldata = {"title": ls.get("session_title", "Kick Live!"), "url": f"https://kick.com/{s['nimi']}", "thumb": ls.get("thumbnail", {}).get("url", "")}
 
-                    # --- ILMOITUS JA ROOLIT ---
+                    # --- ILMOITUKSEN HALLINTA ---
                     member = guild.get_member(s["discord_id"])
                     
                     if on_live and not oli_live:
-                        await tilat_col.update_one({"_id": tid}, {"$set": {"live": True}}, upsert=True)
                         if ldata and not bot.ensimmainen_kierros:
                             kanava = bot.get_channel(s["kanava_id"])
                             if kanava:
                                 embed = discord.Embed(title=ldata["title"], url=ldata["url"], color=0x53fc18 if s.get("tyyppi") == "kick" else 0x9b59b6)
                                 if ldata.get("thumb"): embed.set_image(url=ldata["thumb"])
-                                await kanava.send(content=f"🔴 **{s['nimi']}** on livenä! {member.mention if member else ''}", embed=embed)
+                                viesti = await kanava.send(content=f"🔴 **{s['nimi']}** on livenä! {member.mention if member else ''}", embed=embed)
+                                await tilat_col.update_one({"_id": tid}, {"$set": {"live": True, "viesti_id": viesti.id}}, upsert=True)
+                        else:
+                            await tilat_col.update_one({"_id": tid}, {"$set": {"live": True}}, upsert=True)
                         
                         if member and role:
                             try: await member.add_roles(role)
                             except: pass
                             
                     elif not on_live and oli_live:
-                        await tilat_col.update_one({"_id": tid}, {"$set": {"live": False}}, upsert=True)
+                        # POISTETAAN VIESTI KUN STRIIMI LOPPUU
+                        if tdoc and "viesti_id" in tdoc:
+                            kanava = bot.get_channel(s["kanava_id"])
+                            if kanava:
+                                try:
+                                    v_id = tdoc["viesti_id"]
+                                    vanha_viesti = await kanava.fetch_message(v_id)
+                                    await vanha_viesti.delete()
+                                    print(f"🗑️ Poistettu ilmoitus: {s['nimi']}")
+                                except: pass
+
+                        await tilat_col.update_one({"_id": tid}, {"$set": {"live": False}, "$unset": {"viesti_id": ""}}, upsert=True)
                         if member and role:
                             try: await member.remove_roles(role)
                             except: pass

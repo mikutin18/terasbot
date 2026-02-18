@@ -80,12 +80,10 @@ async def hae_uusi_twitch_token(session):
 @bot.command(name="ohje")
 async def ohje(ctx):
     embed = discord.Embed(title="📢 Striimibotin Ohjeet", description="Komennot:", color=0x9b59b6)
-    embed.add_field(name="➕ !yt_lisaa [nimi/ID]", value="Lisää YouTube-kanava.", inline=False)
-    embed.add_field(name="👾 !twitch_lisaa [nimi]", value="Lisää Twitch-kanava.", inline=False)
-    embed.add_field(name="🟢 !kick_lisaa [nimi]", value="Lisää Kick-kanava.", inline=False)
-    embed.add_field(name="📥 !massatuonti @Rooli", value="Lisää kaikki roolin jäsenet Twitch-seurantaan.", inline=False)
-    embed.add_field(name="🗑️ !yt_poista [nimi]", value="Poista kanava listalta.", inline=False)
-    embed.add_field(name="📋 !yt_lista", value="Listaa seurattavat kanavat.", inline=False)
+    embed.add_field(name="➕ Lisääminen", value="`!yt_lisaa`, `!twitch_lisaa`, `!kick_lisaa` [nimi]", inline=False)
+    embed.add_field(name="📋 Listat", value="`!yt_lista`, `!twitch_lista`, `!kick_lista`", inline=False)
+    embed.add_field(name="📥 Massatuonti", value="`!massatuonti @Rooli` (Lisää roolin jäsenet Twitchiin)", inline=False)
+    embed.add_field(name="🗑️ Poisto", value="`!poista [nimi]` (Poistaa kaikilta alustoilta)", inline=False)
     await ctx.send(embed=embed)
 
 @bot.command(name="massatuonti")
@@ -93,16 +91,15 @@ async def massatuonti(ctx, role: discord.Role):
     if not ctx.author.guild_permissions.administrator: 
         return await ctx.send("❌ Vain ylläpitäjät.")
     
-    await ctx.send(f"⏳ Tuodaan jäseniä roolista `{role.name}`... (Oletus: Twitch)")
+    await ctx.send(f"⏳ Tuodaan jäseniä roolista `{role.name}` Twitch-seurantaan...")
     lisatty = 0
     for member in role.members:
-        # Käytetään Discord-nimeä Twitch-nimenä
         nimi = member.name.lower()
         uusi = {"nimi": nimi, "discord_id": member.id, "kanava_id": ctx.channel.id, "tyyppi": "twitch"}
         await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi}}, upsert=True)
         lisatty += 1
     
-    await ctx.send(f"✅ Massatuonti valmis! Lisätty `{lisatty}` striimaajaa.")
+    await ctx.send(f"✅ Massatuonti valmis! Lisätty `{lisatty}` striimaajaa Twitch-listalle.")
 
 @bot.command(name="kick_lisaa")
 async def kick_lisaa(ctx, nimi: str, kayt: discord.Member = None):
@@ -141,23 +138,45 @@ async def twitch_lisaa(ctx, nimi: str, kayt: discord.Member = None):
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi}}, upsert=True)
     await ctx.send(f"✅ Twitch **{nimi}** lisätty!")
 
-@bot.command(name="yt_poista")
-async def yt_poista(ctx, *, haku: str):
+@bot.command(name="poista")
+async def poista(ctx, *, haku: str):
     if not ctx.author.guild_permissions.administrator: return
     server_doc = await asetukset_col.find_one({"_id": ctx.guild.id})
     if not server_doc: return
     uudet = [s for s in server_doc.get("seurattavat", []) if haku.lower() not in s["nimi"].lower()]
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"seurattavat": uudet}})
-    await ctx.send(f"🗑️ **{haku}** poistettu seurannasta.")
+    await ctx.send(f"🗑️ **{haku}** poistettu kaikilta listoilta.")
+
+# --- LISTAUKSET ---
+
+@bot.command(name="twitch_lista")
+async def twitch_lista(ctx):
+    doc = await asetukset_col.find_one({"_id": ctx.guild.id})
+    if not doc or not doc.get("seurattavat"): return await ctx.send("📭 Twitch-lista on tyhjä.")
+    striimaajat = [s for s in doc["seurattavat"] if s.get("tyyppi") == "twitch"]
+    if not striimaajat: return await ctx.send("📭 Ei seurattavia Twitch-kanavia.")
+    txt = "**👾 Seurattavat Twitch-kanavat:**\n"
+    for s in striimaajat: txt += f"• **{s['nimi']}** -> <@{s['discord_id']}>\n"
+    await ctx.send(txt)
+
+@bot.command(name="kick_lista")
+async def kick_lista(ctx):
+    doc = await asetukset_col.find_one({"_id": ctx.guild.id})
+    if not doc or not doc.get("seurattavat"): return await ctx.send("📭 Kick-lista on tyhjä.")
+    striimaajat = [s for s in doc["seurattavat"] if s.get("tyyppi") == "kick"]
+    if not striimaajat: return await ctx.send("📭 Ei seurattavia Kick-kanavia.")
+    txt = "**🟢 Seurattavat Kick-kanavat:**\n"
+    for s in striimaajat: txt += f"• **{s['nimi']}** -> <@{s['discord_id']}>\n"
+    await ctx.send(txt)
 
 @bot.command(name="yt_lista")
 async def yt_lista(ctx):
     doc = await asetukset_col.find_one({"_id": ctx.guild.id})
-    if not doc or not doc.get("seurattavat"): return await ctx.send("📭 Lista on tyhjä.")
-    txt = "**Seurattavat kanavat:**\n"
-    for s in doc["seurattavat"]:
-        t = s.get("tyyppi", "YT").upper()
-        txt += f"• **{s['nimi']}** ({t}) -> <@{s['discord_id']}>\n"
+    if not doc or not doc.get("seurattavat"): return await ctx.send("📭 YouTube-lista on tyhjä.")
+    striimaajat = [s for s in doc["seurattavat"] if s.get("tyyppi") == "youtube"]
+    if not striimaajat: return await ctx.send("📭 Ei seurattavia YouTube-kanavia.")
+    txt = "**🔴 Seurattavat YouTube-kanavat:**\n"
+    for s in striimaajat: txt += f"• **{s['nimi']}** -> <@{s['discord_id']}>\n"
     await ctx.send(txt)
 
 # ==========================================
@@ -181,7 +200,6 @@ async def tarkistuskierros():
                 try:
                     tunniste = s.get('yt_id', s['nimi'])
                     tid = f"{guild.id}_{tunniste}"
-                    
                     tdoc = await tilat_col.find_one({"_id": tid})
                     oli_live = tdoc["live"] if tdoc else False
                     on_live = False

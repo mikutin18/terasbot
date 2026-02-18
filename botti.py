@@ -12,13 +12,13 @@ from threading import Thread
 load_dotenv()
 TWITCH_CLIENT_ID = os.getenv("TWITCH_ID")
 TWITCH_CLIENT_SECRET = os.getenv("TWITCH_SECRET")
-YT_API_KEY = os.getenv("YT_API_KEY")
+YT_API_KEY = os.getenv("AIzaSyDSKqSUmXSr5-1bn3yReAn774rIogkYahI")
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_TOKEN")
 MONGO_CONNECTION_STRING = os.getenv("MONGO_URL")
 
 ROLE_ID = 123456789012345678  # VAIHDA: Striimaajat-roolin ID
 
-# --- KEEP-ALIVE ---
+# --- KEEP-ALIVE (Render/Replit tuki) ---
 app = Flask('')
 @app.route('/')
 def home(): return "Botti on hengissä!"
@@ -63,38 +63,39 @@ async def hae_uusi_twitch_token(session):
             return bot.twitch_state["token"]
     return None
 
-async def hae_yt_id(session, nimi):
-    puhdas_nimi = nimi.replace("@", "")
-    # Hakutoiminto on ok käyttää uutta kanavaa lisättäessä
-    url = f"https://www.googleapis.com/youtube/v3/search?part=snippet&q={puhdas_nimi}&type=channel&key={YT_API_KEY}"
-    async with session.get(url) as res:
-        if res.status == 200:
-            data = await res.json()
-            if data.get('items'):
-                item = data['items'][0]
-                return item['id']['channelId'], item['snippet']['title']
-    return None, None
-
 # --- KOMENNOT ---
 
 @bot.command(name="yt_lisaa")
-async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member):
-    if not ctx.author.guild_permissions.administrator: return
+async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
+    """Lisää YouTube-kanavan seurantaan ja hakee tarvittavat ID-tiedot automaattisesti."""
+    if not ctx.author.guild_permissions.administrator:
+        return await ctx.send("❌ Vain ylläpitäjät voivat käyttää tätä komentoa.")
     
+    if kayttaja is None:
+        kayttaja = ctx.author
+
+    await ctx.send(f"🔍 Etsitään YouTube-kanavaa: `{kanava_nimi}`...")
+
     async with aiohttp.ClientSession() as session:
-        yt_id, oikea_nimi = await hae_yt_id(session, kanava_nimi)
+        # 1. Haetaan kanavan ID ja nimi
+        puhdas_nimi = kanava_nimi.replace("@", "")
+        search_url = f"https://www.googleapis.com/youtube/v3/search?part=snippet&q={puhdas_nimi}&type=channel&key={YT_API_KEY}"
         
-    if not yt_id:
-        return await ctx.send(f"❌ YouTube-kanavaa `{kanava_nimi}` ei löytynyt.")
+        async with session.get(search_url) as res:
+            search_data = await res.json()
+            if not search_data.get('items'):
+                return await ctx.send(f"❌ YouTube-kanavaa `{kanava_nimi}` ei löytynyt.")
+            
+            yt_id = search_data['items'][0]['id']['channelId']
+            oikea_nimi = search_data['items'][0]['snippet']['title']
 
-    # Haetaan Uploads-soittolista (tätä tarvitaan optimoidussa tarkistuksessa)
-    async with aiohttp.ClientSession() as session:
-        url = f"https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id={yt_id}&key={YT_API_KEY}"
-        async with session.get(url) as res:
-            data = await res.json()
-            # Muutetaan UC alku UU:ksi soittolistaa varten
-            uploads_playlist = data['items'][0]['contentDetails']['relatedPlaylists']['uploads']
+        # 2. Haetaan Uploads-soittolistan ID (tärkeä optimointia varten)
+        content_url = f"https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id={yt_id}&key={YT_API_KEY}"
+        async with session.get(content_url) as res:
+            content_data = await res.json()
+            uploads_playlist = content_data['items'][0]['contentDetails']['relatedPlaylists']['uploads']
 
+    # 3. Tallennetaan tietokantaan
     uusi_seuranta = {
         "nimi": oikea_nimi,
         "yt_id": yt_id,
@@ -104,12 +105,15 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member):
         "tyyppi": "youtube"
     }
     
-    await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi_seuranta}}, upsert=True)
-    await ctx.send(f"✅ YouTube-kanava **{oikea_nimi}** lisätty! Linkitetty käyttäjään {kayttaja.mention}.")
+    await asetukset_col.update_one(
+        {"_id": ctx.guild.id}, 
+        {"$addToSet": {"seurattavat": uusi_seuranta}}, 
+        upsert=True
+    )
+    
+    await ctx.send(f"✅ **{oikea_nimi}** lisätty seurantaan! Ilmoitukset tulevat tälle kanavalle ja linkitetään käyttäjään {kayttaja.mention}.")
 
 # --- TARKISTUSLOOPPI ---
-
-
 
 @tasks.loop(seconds=60)
 async def tarkistuskierros():
@@ -131,25 +135,22 @@ async def tarkistuskierros():
                     on_live = False
                     live_data = {}
 
-                    # --- OPTIMOITU YOUTUBE TARKISTUS ---
                     if s.get("tyyppi") == "youtube":
-                        # Tarkistetaan live-status (Live-lähetykset näkyvät soittolistan kärjessä)
+                        # Käytetään playlistItems-hakuja kiintiön säästämiseksi
                         url = f"https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId={s['uploads_id']}&maxResults=1&key={YT_API_KEY}"
                         async with session.get(url) as res:
                             if res.status == 200:
                                 data = await res.json()
                                 if data.get('items'):
-                                    item = data['items'][0]
-                                    # YouTube Data API ei kerro suoraan playlistItemsista onko kyseessä live, 
-                                    # joten varmistetaan live-status erillisellä kevyellä haulla vain jos tarpeen
-                                    video_id = item['snippet']['resourceId']['videoId']
+                                    video_id = data['items'][0]['snippet']['resourceId']['videoId']
                                     
+                                    # Varmistetaan onko video oikeasti LIVE
                                     check_url = f"https://www.googleapis.com/youtube/v3/videos?part=snippet,liveStreamingDetails&id={video_id}&key={YT_API_KEY}"
                                     async with session.get(check_url) as c_res:
                                         v_data = await c_res.json()
                                         if v_data.get('items'):
                                             v_item = v_data['items'][0]
-                                            # Tarkistetaan onko live parhaillaan käynnissä
+                                            # Jos liveStreamingDetails löytyy ja loppuaikaa ei ole, se on käynnissä
                                             if v_item.get('liveStreamingDetails') and 'actualStartTime' in v_item['liveStreamingDetails'] and 'actualEndTime' not in v_item['liveStreamingDetails']:
                                                 on_live = True
                                                 live_data = {
@@ -158,7 +159,6 @@ async def tarkistuskierros():
                                                     "thumb": v_item['snippet']['thumbnails']['high']['url']
                                                 }
 
-                    # --- ILMOITUSLOGIIKKA ---
                     member = guild.get_member(s["discord_id"])
                     
                     if on_live and not oli_live:
@@ -166,7 +166,7 @@ async def tarkistuskierros():
                             kanava = bot.get_channel(s["kanava_id"])
                             if kanava:
                                 embed = discord.Embed(title=live_data["title"], url=live_data["url"], color=0xff0000)
-                                embed.set_author(name=f"{s['nimi']} on nyt LIVESSÄ!")
+                                embed.set_author(name=f"{s['nimi']} on nyt LIVESSÄ YouTubessa!")
                                 embed.set_image(url=live_data["thumb"])
                                 await kanava.send(content=f"🔴 **{s['nimi']}** aloitti striimin!", embed=embed)
                             
@@ -182,7 +182,7 @@ async def tarkistuskierros():
                         await tilat_col.update_one({"_id": tila_id}, {"$set": {"live": False}}, upsert=True)
                 
                 except Exception as e:
-                    print(f"⚠️ Virhe tarkistettaessa käyttäjää {s['nimi']}: {e}")
+                    print(f"⚠️ Virhe YouTube-tarkistuksessa ({s['nimi']}): {e}")
 
     bot.ensimmainen_kierros = False
 

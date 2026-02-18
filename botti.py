@@ -20,7 +20,7 @@ YT_API_KEY = os.getenv("YT_API_KEY")
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_TOKEN")
 MONGO_CONNECTION_STRING = os.getenv("MONGO_URL")
 
-ROLE_ID = 123456789012345678 # <--- TARKISTA ETTÄ TÄMÄ ON OIKEIN!
+ROLE_ID = 123456789012345678 # <--- VAIHDA TÄMÄ
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -33,10 +33,10 @@ asetukset_col = db["asetukset"]
 tilat_col = db["tilat"]
 
 bot.twitch_state = {"token": None, "vanhenee": None}
-bot.ensimmainen_kierros = True
+# HUOM: Poistettu "ensimmäinen_kierros" esto kokonaan, jotta ilmoitukset tulevat heti.
 
 # ==========================================
-# 2. SERVERI (KEEP-ALIVE)
+# 2. SERVERI
 # ==========================================
 app = Flask('')
 @app.route('/')
@@ -71,11 +71,71 @@ async def hae_uusi_twitch_token(session):
 @bot.command(name="ohje")
 async def ohje(ctx):
     embed = discord.Embed(title="📢 Striimibotin Ohjeet", description="Komennot:", color=0x9b59b6)
-    embed.add_field(name="➕ !yt_lisaa [nimi/ID]", value="Lisää YouTube-kanava.\n*Esim: !yt_lisaa Sabaton*", inline=False)
-    embed.add_field(name="👾 !twitch_lisaa [nimi]", value="Lisää Twitch-kanava.\n*Esim: !twitch_lisaa shroud*", inline=False)
-    embed.add_field(name="🗑️ !yt_poista [nimi]", value="Poista kanava.\n*Esim: !yt_poista Sabaton*", inline=False)
+    embed.add_field(name="➕ !yt_lisaa [nimi/ID]", value="Lisää YouTube-kanava.", inline=False)
+    embed.add_field(name="👾 !twitch_lisaa [nimi]", value="Lisää Twitch-kanava.", inline=False)
+    embed.add_field(name="🗑️ !yt_poista [nimi]", value="Poista kanava.", inline=False)
     embed.add_field(name="📋 !yt_lista", value="Listaa kanavat.", inline=False)
+    embed.add_field(name="🔧 !yt_debug [nimi]", value="Testaa miksi ilmoitus ei tule.", inline=False)
     await ctx.send(embed=embed)
+
+@bot.command(name="yt_debug")
+async def yt_debug(ctx, *, haku_nimi: str):
+    """Diagnostiikkatyökalu: Kertoo tarkalleen mitä API vastaa."""
+    if not ctx.author.guild_permissions.administrator: return await ctx.send("❌ Vain ylläpitäjät.")
+    
+    await ctx.send(f"🕵️ Suoritetaan diagnostiikkaa haulle `{haku_nimi}`...")
+    
+    # 1. Etsitään kanava tietokannasta
+    server_doc = await asetukset_col.find_one({"_id": ctx.guild.id})
+    kohde_kanava = None
+    if server_doc:
+        for s in server_doc.get("seurattavat", []):
+            if haku_nimi.lower() in s["nimi"].lower():
+                kohde_kanava = s
+                break
+    
+    if not kohde_kanava:
+        return await ctx.send(f"❌ Kanavaa ei löytynyt botin seurannasta. Lisää se ensin `!yt_lisaa`.")
+
+    yt_id = kohde_kanava.get("yt_id", kohde_kanava["nimi"])
+    await ctx.send(f"✅ Kanava löytyi tietokannasta. ID: `{yt_id}`. Kysytään YouTubelta...")
+
+    # 2. Kysytään YouTubelta suoraan
+    async with aiohttp.ClientSession() as session:
+        url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={yt_id}&key={YT_API_KEY}"
+        async with session.get(url) as res:
+            data = await res.json()
+            if not data.get('items'):
+                return await ctx.send("❌ YouTube API ei löytänyt kanavaa tällä ID:llä. Onko ID oikein?")
+            
+            snippet = data['items'][0]['snippet']
+            broadcast_status = snippet.get('liveBroadcastContent', 'none')
+            
+            await ctx.send(f"📡 **YouTuben vastaus:**\nKanavan nimi: {snippet['title']}\nStatus (liveBroadcastContent): `{broadcast_status}`")
+            
+            if broadcast_status == 'live':
+                await ctx.send("🟢 **STATUS ON LIVE!** Yritetään pakottaa ilmoitus...")
+                
+                # Pakotetaan ilmoitus
+                kanava = bot.get_channel(kohde_kanava["kanava_id"])
+                
+                # Haetaan videon tiedot
+                live_data = {
+                    "title": f"🔴 {kohde_kanava['nimi']} on LIVESSÄ (DEBUG)",
+                    "url": f"https://www.youtube.com/channel/{yt_id}/live",
+                    "thumb": snippet['thumbnails']['high']['url']
+                }
+                
+                if kanava:
+                    embed = discord.Embed(title=live_data["title"], url=live_data["url"], color=0x9b59b6)
+                    embed.set_author(name=f"{kohde_kanava['nimi']} aloitti striimin!")
+                    embed.set_image(url=live_data["thumb"])
+                    await kanava.send(content=f"🔴 **DIAGNOSTIIKKA-TESTI:** Kanava on livenä!", embed=embed)
+                    await ctx.send("✅ Ilmoitus lähetetty onnistuneesti.")
+                else:
+                    await ctx.send("❌ En löytänyt Discord-kanavaa, jonne ilmoitus pitäisi lähettää.")
+            else:
+                await ctx.send("⚪ YouTube sanoo, että kanava **EI** ole livenä (tai status on 'upcoming'/'none'). Jos video pyörii, se voi olla 'Premiere' tai ikärajoitettu, jolloin API piilottaa sen.")
 
 @bot.command(name="yt_lisaa")
 async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
@@ -85,7 +145,6 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
     
     async with aiohttp.ClientSession() as session:
         puhdas_nimi = kanava_nimi.replace("@", "")
-        # Tunnistus: onko ID vai nimi
         if puhdas_nimi.startswith("UC") and len(puhdas_nimi) > 10:
             url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={puhdas_nimi}&key={YT_API_KEY}"
         else:
@@ -98,16 +157,14 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
             yt_id = item['id']['channelId'] if 'channelId' in item['id'] else item['id']
             oikea_nimi = item['snippet']['title']
 
-    # 1. Tallennetaan asetuksiin
     uusi_seuranta = {"nimi": oikea_nimi, "yt_id": yt_id, "discord_id": kayttaja.id, "kanava_id": ctx.channel.id, "tyyppi": "youtube"}
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi_seuranta}}, upsert=True)
     
-    # 2. NOLLATAAN MUISTI (TÄMÄ KORJAA ONGELMAN)
-    # Poistetaan vanha tieto siitä, onko kanava livenä vai ei.
+    # Nollataan muisti
     tila_id = f"{ctx.guild.id}_{yt_id}"
     await tilat_col.delete_one({"_id": tila_id})
 
-    await ctx.send(f"✅ **{oikea_nimi}** lisätty! Muisti nollattu, botti tarkistaa tilan heti uudestaan.")
+    await ctx.send(f"✅ **{oikea_nimi}** lisätty! Tarkistetaan heti...")
 
 @bot.command(name="twitch_lisaa")
 async def twitch_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
@@ -115,11 +172,8 @@ async def twitch_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
     if kayttaja is None: kayttaja = ctx.author
     uusi_seuranta = {"nimi": kanava_nimi, "discord_id": kayttaja.id, "kanava_id": ctx.channel.id, "tyyppi": "twitch"}
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi_seuranta}}, upsert=True)
-    
-    # Nollataan muisti myös Twitchille
     tila_id = f"{ctx.guild.id}_{kanava_nimi}"
     await tilat_col.delete_one({"_id": tila_id})
-    
     await ctx.send(f"✅ Twitch **{kanava_nimi}** lisätty!")
 
 @bot.command(name="yt_poista")
@@ -127,27 +181,19 @@ async def yt_poista(ctx, *, haku_nimi: str):
     if not ctx.author.guild_permissions.administrator: return await ctx.send("❌ Vain ylläpitäjät.")
     server_doc = await asetukset_col.find_one({"_id": ctx.guild.id})
     if not server_doc: return await ctx.send("❌ Ei kanavia.")
-    
     uudet_seurattavat = []
     poistettu_nimi = None
     poistettu_id = None
-    
     for s in server_doc.get("seurattavat", []):
         if haku_nimi.lower() in s["nimi"].lower():
             poistettu_nimi = s["nimi"]
-            poistettu_id = s.get("yt_id", s["nimi"]) # Youtube ID tai Twitch nimi
+            poistettu_id = s.get("yt_id", s["nimi"])
             continue 
         uudet_seurattavat.append(s)
-        
     if not poistettu_nimi: return await ctx.send(f"❌ Ei löytynyt haulla `{haku_nimi}`.")
-    
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"seurattavat": uudet_seurattavat}})
-    
-    # Siivotaan myös tilat-tietokannasta
-    if poistettu_id:
-        await tilat_col.delete_one({"_id": f"{ctx.guild.id}_{poistettu_id}"})
-        
-    await ctx.send(f"🗑️ **{poistettu_nimi}** poistettu ja muisti nollattu.")
+    if poistettu_id: await tilat_col.delete_one({"_id": f"{ctx.guild.id}_{poistettu_id}"})
+    await ctx.send(f"🗑️ **{poistettu_nimi}** poistettu.")
 
 @bot.command(name="yt_lista")
 async def yt_lista(ctx):
@@ -160,7 +206,7 @@ async def yt_lista(ctx):
     await ctx.send(viesti)
 
 # ==========================================
-# 5. TARKISTUSLOOPPI (VARASUUNNITELMALLA)
+# 5. TARKISTUSLOOPPI
 # ==========================================
 
 @tasks.loop(seconds=60)
@@ -183,40 +229,22 @@ async def tarkistuskierros():
                     on_live = False
                     live_data = {}
 
-                    # --- YOUTUBE LOGIIKKA ---
                     if s.get("tyyppi") == "youtube":
                         url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={s['yt_id']}&key={YT_API_KEY}"
                         async with session.get(url) as res:
                             data = await res.json()
                             if data.get('items'):
-                                # TARKISTETAAN ONKO LIVE-TEKSTIÄ
                                 status = data['items'][0]['snippet'].get('liveBroadcastContent', 'none')
                                 if status == 'live':
                                     on_live = True
-                                    
-                                    # Haetaan tiedot VAIN jos tila muuttui (Offline -> Live)
                                     if not oli_live:
-                                        # 1. Yritetään hakea tarkka video
-                                        search_url = f"https://www.googleapis.com/youtube/v3/search?part=snippet&channelId={s['yt_id']}&eventType=live&type=video&key={YT_API_KEY}"
-                                        async with session.get(search_url) as s_res:
-                                            s_data = await s_res.json()
-                                            if s_data.get('items'):
-                                                vid = s_data['items'][0]
-                                                live_data = {
-                                                    "title": vid['snippet']['title'],
-                                                    "url": f"https://youtu.be/{vid['id']['videoId']}",
-                                                    "thumb": vid['snippet']['thumbnails']['high']['url']
-                                                }
-                                            else:
-                                                # 2. VARASUUNNITELMA (Jos search ei löydä, käytetään kanavan tietoja)
-                                                # Tämä on se, mikä pelastaa Sabatonin 24/7 radion
-                                                live_data = {
-                                                    "title": f"🔴 {s['nimi']} on LIVESSÄ!",
-                                                    "url": f"https://www.youtube.com/channel/{s['yt_id']}/live",
-                                                    "thumb": data['items'][0]['snippet']['thumbnails']['high']['url']
-                                                }
+                                        # VARASUUNNITELMA HETI: Käytetään kanavan tietoja
+                                        live_data = {
+                                            "title": f"🔴 {s['nimi']} on LIVESSÄ!",
+                                            "url": f"https://www.youtube.com/channel/{s['yt_id']}/live",
+                                            "thumb": data['items'][0]['snippet']['thumbnails']['high']['url']
+                                        }
 
-                    # --- TWITCH LOGIIKKA ---
                     elif s.get("tyyppi") == "twitch":
                         token = await hae_uusi_twitch_token(session)
                         if token:
@@ -234,12 +262,11 @@ async def tarkistuskierros():
                                             "thumb": stream["thumbnail_url"].replace("{width}", "1280").replace("{height}", "720")
                                         }
 
-                    # --- ILMOITUS ---
                     member = guild.get_member(s["discord_id"])
                     
                     if on_live and not oli_live:
-                        # Lähetetään ilmoitus, jos live_data on kasassa
-                        if live_data and not bot.ensimmainen_kierros:
+                        # POISTETTU "ensimmainen_kierros" ESTO. Nyt lähtee aina jos tila muuttuu.
+                        if live_data:
                             kanava = bot.get_channel(s["kanava_id"])
                             if kanava:
                                 embed = discord.Embed(title=live_data["title"], url=live_data["url"], color=0x9b59b6)
@@ -250,8 +277,6 @@ async def tarkistuskierros():
                         if member and role: 
                             try: await member.add_roles(role)
                             except: pass
-                        
-                        # Tallennetaan uusi tila
                         await tilat_col.update_one({"_id": tila_id}, {"$set": {"live": True}}, upsert=True)
 
                     elif not on_live and oli_live:
@@ -263,16 +288,12 @@ async def tarkistuskierros():
                 except Exception as e:
                     print(f"⚠️ Virhe: {e}")
 
-    bot.ensimmainen_kierros = False
-
 @bot.event
 async def on_ready():
     print(f"✅ Botti kirjautui sisään: {bot.user}")
-    
     seurattavat_maara = 0
     async for doc in asetukset_col.find({}): seurattavat_maara += len(doc.get("seurattavat", []))
     await bot.change_presence(activity=discord.Activity(type=discord.ActivityType.watching, name=f"{seurattavat_maara} striimiä"))
-    
     if not tarkistuskierros.is_running(): tarkistuskierros.start()
 
 keep_alive()

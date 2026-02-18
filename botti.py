@@ -20,7 +20,7 @@ YT_API_KEY = os.getenv("YT_API_KEY")
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_TOKEN")
 MONGO_CONNECTION_STRING = os.getenv("MONGO_URL")
 
-ROLE_ID = 123456789012345678 # <--- VAIHDA TÄMÄ
+ROLE_ID = 123456789012345678 # <--- TARKISTA ETTÄ TÄMÄ ON OIKEIN!
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -33,7 +33,6 @@ asetukset_col = db["asetukset"]
 tilat_col = db["tilat"]
 
 bot.twitch_state = {"token": None, "vanhenee": None}
-# HUOM: Poistettu "ensimmäinen_kierros" esto kokonaan, jotta ilmoitukset tulevat heti.
 
 # ==========================================
 # 2. SERVERI
@@ -80,10 +79,10 @@ async def ohje(ctx):
 
 @bot.command(name="yt_debug")
 async def yt_debug(ctx, *, haku_nimi: str):
-    """Diagnostiikkatyökalu: Kertoo tarkalleen mitä API vastaa."""
+    """Diagnostiikkatyökalu: Testaa suoran linkin uudelleenohjauksen."""
     if not ctx.author.guild_permissions.administrator: return await ctx.send("❌ Vain ylläpitäjät.")
     
-    await ctx.send(f"🕵️ Suoritetaan diagnostiikkaa haulle `{haku_nimi}`...")
+    await ctx.send(f"🕵️ Suoritetaan 'Linkin Seuraus' -testiä haulle `{haku_nimi}`...")
     
     # 1. Etsitään kanava tietokannasta
     server_doc = await asetukset_col.find_one({"_id": ctx.guild.id})
@@ -95,35 +94,30 @@ async def yt_debug(ctx, *, haku_nimi: str):
                 break
     
     if not kohde_kanava:
-        return await ctx.send(f"❌ Kanavaa ei löytynyt botin seurannasta. Lisää se ensin `!yt_lisaa`.")
+        return await ctx.send(f"❌ Kanavaa ei löytynyt botin seurannasta.")
 
     yt_id = kohde_kanava.get("yt_id", kohde_kanava["nimi"])
-    await ctx.send(f"✅ Kanava löytyi tietokannasta. ID: `{yt_id}`. Kysytään YouTubelta...")
+    test_url = f"https://www.youtube.com/channel/{yt_id}/live"
+    
+    await ctx.send(f"🔗 Testataan linkkiä: `{test_url}`\nJos tämä ohjaa videoon, kanava on livenä.")
 
-    # 2. Kysytään YouTubelta suoraan
+    # 2. Testataan linkkiä
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"}
     async with aiohttp.ClientSession() as session:
-        url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={yt_id}&key={YT_API_KEY}"
-        async with session.get(url) as res:
-            data = await res.json()
-            if not data.get('items'):
-                return await ctx.send("❌ YouTube API ei löytänyt kanavaa tällä ID:llä. Onko ID oikein?")
+        async with session.get(test_url, headers=headers) as res:
+            final_url = str(res.url)
+            await ctx.send(f"📍 Päädyttiin osoitteeseen: `{final_url}`")
             
-            snippet = data['items'][0]['snippet']
-            broadcast_status = snippet.get('liveBroadcastContent', 'none')
-            
-            await ctx.send(f"📡 **YouTuben vastaus:**\nKanavan nimi: {snippet['title']}\nStatus (liveBroadcastContent): `{broadcast_status}`")
-            
-            if broadcast_status == 'live':
-                await ctx.send("🟢 **STATUS ON LIVE!** Yritetään pakottaa ilmoitus...")
+            if "watch?v=" in final_url:
+                await ctx.send("✅ **TULOS:** Linkki vei videoon! Kanava on siis **LIVENÄ** (vaikka API väittäisi muuta).")
+                await ctx.send("Pakkolähetetään ilmoitus...")
                 
                 # Pakotetaan ilmoitus
                 kanava = bot.get_channel(kohde_kanava["kanava_id"])
-                
-                # Haetaan videon tiedot
                 live_data = {
                     "title": f"🔴 {kohde_kanava['nimi']} on LIVESSÄ (DEBUG)",
-                    "url": f"https://www.youtube.com/channel/{yt_id}/live",
-                    "thumb": snippet['thumbnails']['high']['url']
+                    "url": final_url,
+                    "thumb": "https://i.ytimg.com/vi/" + final_url.split("v=")[1].split("&")[0] + "/hqdefault.jpg"
                 }
                 
                 if kanava:
@@ -131,11 +125,8 @@ async def yt_debug(ctx, *, haku_nimi: str):
                     embed.set_author(name=f"{kohde_kanava['nimi']} aloitti striimin!")
                     embed.set_image(url=live_data["thumb"])
                     await kanava.send(content=f"🔴 **DIAGNOSTIIKKA-TESTI:** Kanava on livenä!", embed=embed)
-                    await ctx.send("✅ Ilmoitus lähetetty onnistuneesti.")
-                else:
-                    await ctx.send("❌ En löytänyt Discord-kanavaa, jonne ilmoitus pitäisi lähettää.")
             else:
-                await ctx.send("⚪ YouTube sanoo, että kanava **EI** ole livenä (tai status on 'upcoming'/'none'). Jos video pyörii, se voi olla 'Premiere' tai ikärajoitettu, jolloin API piilottaa sen.")
+                await ctx.send("⚪ TULOS: Linkki ei vienyt videoon. Kanava on oikeasti offline.")
 
 @bot.command(name="yt_lisaa")
 async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
@@ -159,12 +150,9 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
 
     uusi_seuranta = {"nimi": oikea_nimi, "yt_id": yt_id, "discord_id": kayttaja.id, "kanava_id": ctx.channel.id, "tyyppi": "youtube"}
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi_seuranta}}, upsert=True)
-    
-    # Nollataan muisti
     tila_id = f"{ctx.guild.id}_{yt_id}"
     await tilat_col.delete_one({"_id": tila_id})
-
-    await ctx.send(f"✅ **{oikea_nimi}** lisätty! Tarkistetaan heti...")
+    await ctx.send(f"✅ **{oikea_nimi}** lisätty! Botti käyttää nyt suoraa linkki-tarkistusta 24/7-lähetyksille.")
 
 @bot.command(name="twitch_lisaa")
 async def twitch_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
@@ -172,8 +160,7 @@ async def twitch_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
     if kayttaja is None: kayttaja = ctx.author
     uusi_seuranta = {"nimi": kanava_nimi, "discord_id": kayttaja.id, "kanava_id": ctx.channel.id, "tyyppi": "twitch"}
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi_seuranta}}, upsert=True)
-    tila_id = f"{ctx.guild.id}_{kanava_nimi}"
-    await tilat_col.delete_one({"_id": tila_id})
+    await tilat_col.delete_one({"_id": f"{ctx.guild.id}_{kanava_nimi}"})
     await ctx.send(f"✅ Twitch **{kanava_nimi}** lisätty!")
 
 @bot.command(name="yt_poista")
@@ -206,11 +193,12 @@ async def yt_lista(ctx):
     await ctx.send(viesti)
 
 # ==========================================
-# 5. TARKISTUSLOOPPI
+# 5. TARKISTUSLOOPPI (SALAPOLIISI-VERSIO)
 # ==========================================
 
 @tasks.loop(seconds=60)
 async def tarkistuskierros():
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"}
     async with aiohttp.ClientSession() as session:
         cursor = asetukset_col.find({})
         kaikki_palvelimet = await cursor.to_list(length=None)
@@ -229,28 +217,45 @@ async def tarkistuskierros():
                     on_live = False
                     live_data = {}
 
+                    # --- YOUTUBE (LINKIN SEURAUS -TEKNIIKKA) ---
                     if s.get("tyyppi") == "youtube":
-                        url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={s['yt_id']}&key={YT_API_KEY}"
-                        async with session.get(url) as res:
-                            data = await res.json()
-                            if data.get('items'):
-                                status = data['items'][0]['snippet'].get('liveBroadcastContent', 'none')
-                                if status == 'live':
-                                    on_live = True
-                                    if not oli_live:
-                                        # VARASUUNNITELMA HETI: Käytetään kanavan tietoja
+                        # Tarkistetaan /live -osoite. Jos se ohjaa watch?v= -osoitteeseen, kanava on livenä.
+                        url = f"https://www.youtube.com/channel/{s['yt_id']}/live"
+                        async with session.get(url, headers=headers) as res:
+                            final_url = str(res.url)
+                            
+                            if "watch?v=" in final_url:
+                                on_live = True
+                                
+                                # Jos tila muuttui liveksi, haetaan videon ID ja tiedot API:sta (halpaa, 1 quota)
+                                if not oli_live:
+                                    try:
+                                        video_id = final_url.split("v=")[1].split("&")[0]
+                                        api_url = f"https://www.googleapis.com/youtube/v3/videos?part=snippet&id={video_id}&key={YT_API_KEY}"
+                                        async with session.get(api_url) as v_res:
+                                            v_data = await v_res.json()
+                                            if v_data.get('items'):
+                                                item = v_data['items'][0]['snippet']
+                                                live_data = {
+                                                    "title": item['title'],
+                                                    "url": final_url,
+                                                    "thumb": item['thumbnails']['high']['url']
+                                                }
+                                    except:
+                                        # Jos API-haku epäonnistuu, käytetään perusarvoja
                                         live_data = {
                                             "title": f"🔴 {s['nimi']} on LIVESSÄ!",
-                                            "url": f"https://www.youtube.com/channel/{s['yt_id']}/live",
-                                            "thumb": data['items'][0]['snippet']['thumbnails']['high']['url']
+                                            "url": final_url,
+                                            "thumb": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
                                         }
 
+                    # --- TWITCH ---
                     elif s.get("tyyppi") == "twitch":
                         token = await hae_uusi_twitch_token(session)
                         if token:
-                            headers = {"Client-ID": TWITCH_CLIENT_ID, "Authorization": f"Bearer {token}"}
+                            t_headers = {"Client-ID": TWITCH_CLIENT_ID, "Authorization": f"Bearer {token}"}
                             url = f"https://api.twitch.tv/helix/streams?user_login={s['nimi']}"
-                            async with session.get(url, headers=headers) as res:
+                            async with session.get(url, headers=t_headers) as res:
                                 if res.status == 200:
                                     data = await res.json()
                                     if data.get("data"):
@@ -265,7 +270,6 @@ async def tarkistuskierros():
                     member = guild.get_member(s["discord_id"])
                     
                     if on_live and not oli_live:
-                        # POISTETTU "ensimmainen_kierros" ESTO. Nyt lähtee aina jos tila muuttuu.
                         if live_data:
                             kanava = bot.get_channel(s["kanava_id"])
                             if kanava:

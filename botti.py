@@ -12,7 +12,7 @@ from threading import Thread
 load_dotenv()
 TWITCH_CLIENT_ID = os.getenv("TWITCH_ID")
 TWITCH_CLIENT_SECRET = os.getenv("TWITCH_SECRET")
-YT_API_KEY = os.getenv("AIzaSyDSKqSUmXSr5-1bn3yReAn774rIogkYahI")
+YT_API_KEY = os.getenv("YT_API_KEY")
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_TOKEN")
 MONGO_CONNECTION_STRING = os.getenv("MONGO_URL")
 

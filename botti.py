@@ -79,15 +79,25 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
     async with aiohttp.ClientSession() as session:
         # 1. Haetaan kanavan ID ja nimi
         puhdas_nimi = kanava_nimi.replace("@", "")
-        search_url = f"https://www.googleapis.com/youtube/v3/search?part=snippet&q={puhdas_nimi}&type=channel&key={YT_API_KEY}"
+        # Jos syötettiin suoraan ID (alkaa UC), käytetään sitä, muuten haetaan nimellä
+        if puhdas_nimi.startswith("UC") and len(puhdas_nimi) > 10:
+            search_url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={puhdas_nimi}&key={YT_API_KEY}"
+        else:
+            search_url = f"https://www.googleapis.com/youtube/v3/search?part=snippet&q={puhdas_nimi}&type=channel&key={YT_API_KEY}"
         
         async with session.get(search_url) as res:
             search_data = await res.json()
             if not search_data.get('items'):
                 return await ctx.send(f"❌ YouTube-kanavaa `{kanava_nimi}` ei löytynyt.")
             
-            yt_id = search_data['items'][0]['id']['channelId']
-            oikea_nimi = search_data['items'][0]['snippet']['title']
+            # Käsittele vastaus riippuen oliko haku vai suora ID
+            item = search_data['items'][0]
+            if 'channelId' in item['id']: # Search-tuloksesta
+                yt_id = item['id']['channelId']
+            else: # Channels-tuloksesta (suora ID)
+                yt_id = item['id']
+            
+            oikea_nimi = item['snippet']['title']
 
         # 2. Haetaan Uploads-soittolistan ID (tärkeä optimointia varten)
         content_url = f"https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id={yt_id}&key={YT_API_KEY}"
@@ -112,6 +122,41 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
     )
     
     await ctx.send(f"✅ **{oikea_nimi}** lisätty seurantaan! Ilmoitukset tulevat tälle kanavalle ja linkitetään käyttäjään {kayttaja.mention}.")
+
+@bot.command(name="yt_poista")
+async def yt_poista(ctx, *, kanava_nimi: str):
+    """Poistaa YouTube-kanavan seurannasta nimen perusteella."""
+    if not ctx.author.guild_permissions.administrator: 
+        return await ctx.send("❌ Vain ylläpitäjät voivat käyttää tätä komentoa.")
+
+    server_doc = await asetukset_col.find_one({"_id": ctx.guild.id})
+    if not server_doc:
+        return await ctx.send("❌ Tällä palvelimella ei ole seurattavia kanavia.")
+
+    alkuperainen_maara = len(server_doc.get("seurattavat", []))
+    
+    # Suodatetaan pois kanava, jonka nimi täsmää (ei huomioida isoja/pieniä kirjaimia)
+    uudet_seurattavat = [s for s in server_doc.get("seurattavat", []) if s["nimi"].lower() != kanavan_nimi.lower()]
+
+    if len(uudet_seurattavat) == alkuperainen_maara:
+        return await ctx.send(f"❌ Kanavaa `{kanavan_nimi}` ei löytynyt seurantalistalta. Tarkista kirjoitusasu `!yt_lista` komennolla.")
+
+    await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"seurattavat": uudet_seurattavat}})
+    await ctx.send(f"🗑️ **{kanavan_nimi}** poistettu seurannasta.")
+
+@bot.command(name="yt_lista")
+async def yt_lista(ctx):
+    """Listaa kaikki seurannassa olevat kanavat."""
+    server_doc = await asetukset_col.find_one({"_id": ctx.guild.id})
+    if not server_doc or not server_doc.get("seurattavat"):
+        return await ctx.send("📭 Seurantalista on tyhjä.")
+
+    viesti = "**Seurattavat kanavat:**\n"
+    for s in server_doc["seurattavat"]:
+        tyyppi = "YouTube" if s.get("tyyppi") == "youtube" else "Twitch"
+        viesti += f"• **{s['nimi']}** ({tyyppi}) -> Linkitetty: <@{s['discord_id']}>\n"
+    
+    await ctx.send(viesti)
 
 # --- TARKISTUSLOOPPI ---
 

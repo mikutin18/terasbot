@@ -90,7 +90,6 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
             if not search_data.get('items'):
                 return await ctx.send(f"❌ YouTube-kanavaa `{kanava_nimi}` ei löytynyt.")
             
-            # Käsittele vastaus riippuen oliko haku vai suora ID
             item = search_data['items'][0]
             if 'channelId' in item['id']: # Search-tuloksesta
                 yt_id = item['id']['channelId']
@@ -124,25 +123,31 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
     await ctx.send(f"✅ **{oikea_nimi}** lisätty seurantaan! Ilmoitukset tulevat tälle kanavalle ja linkitetään käyttäjään {kayttaja.mention}.")
 
 @bot.command(name="yt_poista")
-async def yt_poista(ctx, *, kanava_nimi: str):
-    """Poistaa YouTube-kanavan seurannasta nimen perusteella."""
+async def yt_poista(ctx, *, haku_nimi: str):
+    """Poistaa YouTube-kanavan seurannasta (osa nimestä riittää)."""
     if not ctx.author.guild_permissions.administrator: 
         return await ctx.send("❌ Vain ylläpitäjät voivat käyttää tätä komentoa.")
 
     server_doc = await asetukset_col.find_one({"_id": ctx.guild.id})
-    if not server_doc:
+    if not server_doc or not server_doc.get("seurattavat"):
         return await ctx.send("❌ Tällä palvelimella ei ole seurattavia kanavia.")
 
-    alkuperainen_maara = len(server_doc.get("seurattavat", []))
+    uudet_seurattavat = []
+    poistettu_nimi = None
     
-    # Suodatetaan pois kanava, jonka nimi täsmää (ei huomioida isoja/pieniä kirjaimia)
-    uudet_seurattavat = [s for s in server_doc.get("seurattavat", []) if s["nimi"].lower() != kanavan_nimi.lower()]
+    # Käydään lista läpi ja etsitään vastaavuutta
+    for s in server_doc.get("seurattavat", []):
+        # Poistetaan jos nimi täsmää TAI jos hakusana löytyy nimestä (esim. "Topic" löytyy "Sabaton - Topic":sta)
+        if s["nimi"].lower() == haku_nimi.lower() or haku_nimi.lower() in s["nimi"].lower():
+            poistettu_nimi = s["nimi"]
+            continue # Jätetään tämä lisäämättä uuteen listaan (eli poistetaan)
+        uudet_seurattavat.append(s)
 
-    if len(uudet_seurattavat) == alkuperainen_maara:
-        return await ctx.send(f"❌ Kanavaa `{kanavan_nimi}` ei löytynyt seurantalistalta. Tarkista kirjoitusasu `!yt_lista` komennolla.")
+    if not poistettu_nimi:
+        return await ctx.send(f"❌ Kanavaa hakusanalla `{haku_nimi}` ei löytynyt.")
 
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"seurattavat": uudet_seurattavat}})
-    await ctx.send(f"🗑️ **{kanavan_nimi}** poistettu seurannasta.")
+    await ctx.send(f"🗑️ **{poistettu_nimi}** poistettu seurannasta.")
 
 @bot.command(name="yt_lista")
 async def yt_lista(ctx):

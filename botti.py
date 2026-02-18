@@ -75,15 +75,15 @@ async def ohje(ctx):
     embed.add_field(name="👾 !twitch_lisaa [nimi]", value="Lisää Twitch-kanava.", inline=False)
     embed.add_field(name="🗑️ !yt_poista [nimi]", value="Poista kanava.", inline=False)
     embed.add_field(name="📋 !yt_lista", value="Listaa kanavat.", inline=False)
-    embed.add_field(name="🔧 !yt_debug [nimi]", value="Testaa kanavan tila.", inline=False)
+    embed.add_field(name="🔧 !yt_debug [nimi]", value="Testaa 'Streams'-välilehden luku.", inline=False)
     await ctx.send(embed=embed)
 
 @bot.command(name="yt_debug")
 async def yt_debug(ctx, *, haku_nimi: str):
-    """Diagnostiikkatyökalu: Testaa HTML-louhinnan."""
+    """Diagnostiikkatyökalu: Testaa 'Streams' välilehden + Evästeet."""
     if not ctx.author.guild_permissions.administrator: return await ctx.send("❌ Vain ylläpitäjät.")
     
-    await ctx.send(f"🕵️ Suoritetaan HTML-RAW-testi haulle `{haku_nimi}`...")
+    await ctx.send(f"🕵️ Suoritetaan 'Streams Tab + Cookies' -testi haulle `{haku_nimi}`...")
     
     server_doc = await asetukset_col.find_one({"_id": ctx.guild.id})
     kohde_kanava = None
@@ -97,43 +97,41 @@ async def yt_debug(ctx, *, haku_nimi: str):
         return await ctx.send(f"❌ Kanavaa ei löytynyt botin seurannasta.")
 
     yt_id = kohde_kanava.get("yt_id", kohde_kanava["nimi"])
-    # Käytetään live-linkkiä
-    test_url = f"https://www.youtube.com/channel/{yt_id}/live"
+    # Kohde: Live-välilehti
+    test_url = f"https://www.youtube.com/channel/{yt_id}/streams"
     
-    await ctx.send(f"🔗 Ladataan sivun lähdekoodia: `{test_url}`\nEtsitään 'canonical'-osoitetta...")
+    await ctx.send(f"🔗 Luetaan sivua: `{test_url}`\n🍪 Käytetään 'CONSENT'-evästettä...")
 
+    # Evästeet ja Headerit huijausta varten
+    cookies = {'CONSENT': 'YES+cb.20210328-17-p0.en+FX+419'}
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
         "Accept-Language": "en-US,en;q=0.9"
     }
     
     async with aiohttp.ClientSession() as session:
-        async with session.get(test_url, headers=headers) as res:
+        async with session.get(test_url, headers=headers, cookies=cookies) as res:
             html = await res.text()
             
-            # Etsitään canonical URL:ää, joka kertoo oikean videon osoitteen
-            match = re.search(r'<link rel="canonical" href="https://www.youtube.com/watch\?v=([a-zA-Z0-9_-]{11})">', html)
-            
-            if match:
-                video_id = match.group(1)
-                await ctx.send(f"✅ **LÖYTYI!** Lähdekoodissa on videolinkki: `watch?v={video_id}`")
-                await ctx.send("Tämä tarkoittaa, että kanava on **LIVENÄ**.")
+            # Etsitään JSON-koodista merkintää "LIVE" badgestä
+            if '"style":"BADGE_STYLE_TYPE_LIVE"' in html or '"text":"LIVE"' in html:
+                await ctx.send(f"✅ **LÖYTYI!** Sivulta löytyi 'LIVE' -merkintä.")
                 
                 # Pakotetaan ilmoitus
                 kanava = bot.get_channel(kohde_kanava["kanava_id"])
                 live_data = {
                     "title": f"🔴 {kohde_kanava['nimi']} on LIVESSÄ (DEBUG)",
-                    "url": f"https://www.youtube.com/watch?v={video_id}",
-                    "thumb": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+                    "url": f"https://www.youtube.com/channel/{yt_id}/live",
+                    "thumb": "https://i.ytimg.com/vi/Dummy/hqdefault.jpg" # Emme välttämättä saa thumbia tällä tavalla, mutta ilmoitus on pääasia
                 }
                 
                 if kanava:
                     embed = discord.Embed(title=live_data["title"], url=live_data["url"], color=0x9b59b6)
                     embed.set_author(name=f"{kohde_kanava['nimi']} aloitti striimin!")
-                    embed.set_image(url=live_data["thumb"])
+                    embed.set_description("Havaittu 'Streams'-välilehden kautta.")
                     await kanava.send(content=f"🔴 **DEBUG-TESTI:** Kanava on livenä!", embed=embed)
             else:
-                await ctx.send("⚪ Lähdekoodista ei löytynyt videolinkkiä. Kanava on offline tai YouTube on muuttanut koodia.")
+                await ctx.send("⚪ Sivulta EI löytynyt 'LIVE' -merkintää. Joko kanava on offline, tai YouTube on muuttanut koodia taas.")
 
 @bot.command(name="yt_lisaa")
 async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
@@ -159,7 +157,7 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi_seuranta}}, upsert=True)
     tila_id = f"{ctx.guild.id}_{yt_id}"
     await tilat_col.delete_one({"_id": tila_id})
-    await ctx.send(f"✅ **{oikea_nimi}** lisätty! HTML-skannaus aktivoitu.")
+    await ctx.send(f"✅ **{oikea_nimi}** lisätty! 'Streams'-skannaus aktivoitu.")
 
 @bot.command(name="twitch_lisaa")
 async def twitch_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
@@ -200,15 +198,18 @@ async def yt_lista(ctx):
     await ctx.send(viesti)
 
 # ==========================================
-# 5. TARKISTUSLOOPPI (HTML SCRAPER EDITION)
+# 5. TARKISTUSLOOPPI (STREAMS TAB + COOKIES)
 # ==========================================
 
 @tasks.loop(seconds=60)
 async def tarkistuskierros():
+    # Käytetään evästeitä, jotta YouTube ei luule meitä botiksi ja estä pääsyä
+    cookies = {'CONSENT': 'YES+cb.20210328-17-p0.en+FX+419'}
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
         "Accept-Language": "en-US,en;q=0.9"
     }
+
     async with aiohttp.ClientSession() as session:
         cursor = asetukset_col.find({})
         kaikki_palvelimet = await cursor.to_list(length=None)
@@ -227,47 +228,34 @@ async def tarkistuskierros():
                     on_live = False
                     live_data = {}
 
-                    # --- YOUTUBE LOGIIKKA (API + HTML SCRAPE) ---
+                    # --- YOUTUBE LOGIIKKA (STREAMS TAB SCRAPE) ---
                     if s.get("tyyppi") == "youtube":
-                        # 1. Kokeillaan ensin API (kevyt)
-                        api_live = False
-                        url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={s['yt_id']}&key={YT_API_KEY}"
-                        async with session.get(url) as res:
-                            data = await res.json()
-                            if data.get('items') and data['items'][0]['snippet'].get('liveBroadcastContent') == 'live':
-                                api_live = True
-
-                        # 2. Jos API ei näytä liveä, tehdään HTML-skannaus (koska API valehtelee 24/7 radioista)
-                        if api_live:
-                            on_live = True
-                            # Haetaan videon tiedot normaalisti API:lla
-                            if not oli_live:
-                                search_url = f"https://www.googleapis.com/youtube/v3/search?part=snippet&channelId={s['yt_id']}&eventType=live&type=video&key={YT_API_KEY}"
-                                async with session.get(search_url) as s_res:
-                                    s_data = await s_res.json()
-                                    if s_data.get('items'):
-                                        vid = s_data['items'][0]
-                                        live_data = {
-                                            "title": vid['snippet']['title'],
-                                            "url": f"https://youtu.be/{vid['id']['videoId']}",
-                                            "thumb": vid['snippet']['thumbnails']['high']['url']
-                                        }
-                        else:
-                            # HTML SCRAPE FALLBACK
-                            # Ladataan /live -sivun lähdekoodi
-                            scrape_url = f"https://www.youtube.com/channel/{s['yt_id']}/live"
-                            async with session.get(scrape_url, headers=headers) as h_res:
-                                html = await h_res.text()
-                                # Etsitään "canonical" linkkiä, joka paljastaa videon ID:n
-                                match = re.search(r'<link rel="canonical" href="https://www.youtube.com/watch\?v=([a-zA-Z0-9_-]{11})">', html)
-                                if match:
-                                    on_live = True
-                                    video_id = match.group(1)
+                        # Tarkistetaan /streams välilehti (toimii 24/7 radioille paremmin)
+                        url = f"https://www.youtube.com/channel/{s['yt_id']}/streams"
+                        async with session.get(url, headers=headers, cookies=cookies) as res:
+                            html = await res.text()
+                            
+                            # Etsitään LIVE badgea HTML-koodista
+                            if '"style":"BADGE_STYLE_TYPE_LIVE"' in html or '"text":"LIVE"' in html:
+                                on_live = True
+                                
+                                # Jos tila muuttuu liveksi, yritetään hakea tarkempi tieto
+                                if not oli_live:
+                                    # Linkki on turvallisinta laittaa vain kanavan live-urliin
                                     live_data = {
                                         "title": f"🔴 {s['nimi']} on LIVESSÄ!",
-                                        "url": f"https://www.youtube.com/watch?v={video_id}",
-                                        "thumb": f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+                                        "url": f"https://www.youtube.com/channel/{s['yt_id']}/live",
+                                        "thumb": f"https://i.ytimg.com/vi/Dummy/hqdefault.jpg" # Oletuskuva
                                     }
+                                    
+                                    # Yritetään hakea oikea thumb API:lla (jos API sattuu vastaamaan)
+                                    try:
+                                        api_url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={s['yt_id']}&key={YT_API_KEY}"
+                                        async with session.get(api_url) as a_res:
+                                            a_data = await a_res.json()
+                                            if a_data.get('items'):
+                                                live_data["thumb"] = a_data['items'][0]['snippet']['thumbnails']['high']['url']
+                                    except: pass
 
                     # --- TWITCH LOGIIKKA ---
                     elif s.get("tyyppi") == "twitch":

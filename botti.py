@@ -18,7 +18,7 @@ MONGO_CONNECTION_STRING = os.getenv("MONGO_URL")
 
 ROLE_ID = 123456789012345678  # VAIHDA: Striimaajat-roolin ID
 
-# --- KEEP-ALIVE (Render/Replit tuki) ---
+# --- KEEP-ALIVE ---
 app = Flask('')
 @app.route('/')
 def home(): return "Botti on hengissä!"
@@ -79,7 +79,6 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
     async with aiohttp.ClientSession() as session:
         # 1. Haetaan kanavan ID ja nimi
         puhdas_nimi = kanava_nimi.replace("@", "")
-        # Jos syötettiin suoraan ID (alkaa UC), käytetään sitä, muuten haetaan nimellä
         if puhdas_nimi.startswith("UC") and len(puhdas_nimi) > 10:
             search_url = f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={puhdas_nimi}&key={YT_API_KEY}"
         else:
@@ -91,14 +90,14 @@ async def yt_lisaa(ctx, kanava_nimi: str, kayttaja: discord.Member = None):
                 return await ctx.send(f"❌ YouTube-kanavaa `{kanava_nimi}` ei löytynyt.")
             
             item = search_data['items'][0]
-            if 'channelId' in item['id']: # Search-tuloksesta
+            if 'channelId' in item['id']:
                 yt_id = item['id']['channelId']
-            else: # Channels-tuloksesta (suora ID)
+            else:
                 yt_id = item['id']
             
             oikea_nimi = item['snippet']['title']
 
-        # 2. Haetaan Uploads-soittolistan ID (tärkeä optimointia varten)
+        # 2. Haetaan Uploads-soittolistan ID
         content_url = f"https://www.googleapis.com/youtube/v3/channels?part=contentDetails&id={yt_id}&key={YT_API_KEY}"
         async with session.get(content_url) as res:
             content_data = await res.json()
@@ -135,12 +134,10 @@ async def yt_poista(ctx, *, haku_nimi: str):
     uudet_seurattavat = []
     poistettu_nimi = None
     
-    # Käydään lista läpi ja etsitään vastaavuutta
     for s in server_doc.get("seurattavat", []):
-        # Poistetaan jos nimi täsmää TAI jos hakusana löytyy nimestä (esim. "Topic" löytyy "Sabaton - Topic":sta)
         if s["nimi"].lower() == haku_nimi.lower() or haku_nimi.lower() in s["nimi"].lower():
             poistettu_nimi = s["nimi"]
-            continue # Jätetään tämä lisäämättä uuteen listaan (eli poistetaan)
+            continue
         uudet_seurattavat.append(s)
 
     if not poistettu_nimi:
@@ -151,7 +148,6 @@ async def yt_poista(ctx, *, haku_nimi: str):
 
 @bot.command(name="yt_lista")
 async def yt_lista(ctx):
-    """Listaa kaikki seurannassa olevat kanavat."""
     server_doc = await asetukset_col.find_one({"_id": ctx.guild.id})
     if not server_doc or not server_doc.get("seurattavat"):
         return await ctx.send("📭 Seurantalista on tyhjä.")
@@ -163,7 +159,7 @@ async def yt_lista(ctx):
     
     await ctx.send(viesti)
 
-# --- TARKISTUSLOOPPI ---
+# --- PARANNETTU TARKISTUSLOOPPI ---
 
 @tasks.loop(seconds=60)
 async def tarkistuskierros():
@@ -186,28 +182,32 @@ async def tarkistuskierros():
                     live_data = {}
 
                     if s.get("tyyppi") == "youtube":
-                        # Käytetään playlistItems-hakuja kiintiön säästämiseksi
-                        url = f"https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId={s['uploads_id']}&maxResults=1&key={YT_API_KEY}"
+                        # HAE 10 UUSINTA VIDEOTA (EIKÄ VAIN YHTÄ)
+                        # Tämä korjaa ongelman, jos striimi alkoi kauan sitten ja sen jälkeen on tullut muita videoita
+                        url = f"https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId={s['uploads_id']}&maxResults=10&key={YT_API_KEY}"
                         async with session.get(url) as res:
                             if res.status == 200:
                                 data = await res.json()
                                 if data.get('items'):
-                                    video_id = data['items'][0]['snippet']['resourceId']['videoId']
+                                    # Kerätään kaikkien 10 videon ID:t listaan
+                                    video_ids = [item['snippet']['resourceId']['videoId'] for item in data['items']]
+                                    ids_string = ",".join(video_ids)
                                     
-                                    # Varmistetaan onko video oikeasti LIVE
-                                    check_url = f"https://www.googleapis.com/youtube/v3/videos?part=snippet,liveStreamingDetails&id={video_id}&key={YT_API_KEY}"
+                                    # Tarkistetaan kaikkien tila yhdellä kutsulla
+                                    check_url = f"https://www.googleapis.com/youtube/v3/videos?part=snippet,liveStreamingDetails&id={ids_string}&key={YT_API_KEY}"
                                     async with session.get(check_url) as c_res:
                                         v_data = await c_res.json()
                                         if v_data.get('items'):
-                                            v_item = v_data['items'][0]
-                                            # Jos liveStreamingDetails löytyy ja loppuaikaa ei ole, se on käynnissä
-                                            if v_item.get('liveStreamingDetails') and 'actualStartTime' in v_item['liveStreamingDetails'] and 'actualEndTime' not in v_item['liveStreamingDetails']:
-                                                on_live = True
-                                                live_data = {
-                                                    "title": v_item['snippet']['title'],
-                                                    "url": f"https://youtu.be/{video_id}",
-                                                    "thumb": v_item['snippet']['thumbnails']['high']['url']
-                                                }
+                                            # Käydään videot läpi ja etsitään se, joka on livenä
+                                            for v_item in v_data['items']:
+                                                if v_item.get('liveStreamingDetails') and 'actualStartTime' in v_item['liveStreamingDetails'] and 'actualEndTime' not in v_item['liveStreamingDetails']:
+                                                    on_live = True
+                                                    live_data = {
+                                                        "title": v_item['snippet']['title'],
+                                                        "url": f"https://youtu.be/{v_item['id']}",
+                                                        "thumb": v_item['snippet']['thumbnails']['high']['url']
+                                                    }
+                                                    break # Löydettiin live, ei tarvitse etsiä enempää
 
                     member = guild.get_member(s["discord_id"])
                     

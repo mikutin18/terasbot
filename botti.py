@@ -23,7 +23,7 @@ bot.twitch_state = {"token": None, "vanhenee": None}
 bot.ensimmainen_kierros = True 
 KICK_HEADERS = {"User-Agent": "Mozilla/5.0"}
 
-# Keep-Alive palvelin
+# Keep-Alive palvelin Renderiä varten
 app = Flask('')
 @app.route('/')
 def home(): return "Botti on hengissä!"
@@ -46,9 +46,27 @@ async def hae_uusi_twitch_token(session):
     return None
 
 # ==========================================
-# 3. KOMENNOT
+# 3. TERVETULOVIES-OMINAISUUS
 # ==========================================
+@bot.event
+async def on_member_join(member):
+    # ETSITÄÄN KANAVA (Vaihda name="tervetuloa" jos kanavasi nimi on muu)
+    channel = discord.utils.get(member.guild.text_channels, name="tervetuloa")
+    
+    if channel:
+        embed = discord.Embed(
+            title=f"Welcome to {member.guild.name}!",
+            description=f"Hey {member.mention}, we're glad you're here!",
+            color=0x9b59b6
+        )
+        embed.set_thumbnail(url=member.display_avatar.url)
+        embed.set_footer(text=f"Member #{len(member.guild.members)}")
+        
+        await channel.send(content=member.mention, embed=embed)
 
+# ==========================================
+# 4. KOMENNOT
+# ==========================================
 @bot.command()
 async def aseta_rooli(ctx, role: discord.Role):
     """Asettaa palvelinkohtaisen 'Livessä'-roolin."""
@@ -57,9 +75,16 @@ async def aseta_rooli(ctx, role: discord.Role):
     await ctx.send(f"✅ Tämän palvelimen ilmoitusrooliksi asetettu: **{role.name}**")
 
 @bot.command()
+async def poista_rooli(ctx):
+    """Poistaa palvelinkohtaisen roolin käytöstä."""
+    if not ctx.author.guild_permissions.administrator: return
+    await asetukset_col.update_one({"_id": ctx.guild.id}, {"$unset": {"rooli_id": ""}})
+    await ctx.send("✅ **Lives-rooli poistettu.** Botti ei enää pingaa roolia ilmoituksissa.")
+
+@bot.command()
 async def ohje(ctx):
     e = discord.Embed(title="📢 Striimibotin Ohjeet", color=0x9b59b6)
-    e.add_field(name="⚙️ Asetukset", value="`!aseta_rooli @rooli` (Määritä lives-rooli)", inline=False)
+    e.add_field(name="⚙️ Asetukset", value="`!aseta_rooli @rooli` (Määritä live-rooli)\n`!poista_rooli` (Poista pingaus)", inline=False)
     e.add_field(name="➕ Lisääminen", value="`!yt_lisaa`, `!twitch_lisaa`, `!kick_lisaa` [nimi]", inline=False)
     e.add_field(name="📋 Listat", value="`!yt_lista`, `!twitch_lista`, `!kick_lista`", inline=False)
     e.add_field(name="📥 Muut", value="`!massatuonti @rooli`, `!poista [nimi]`", inline=False)
@@ -116,7 +141,7 @@ async def poista(ctx, *, haku):
         await ctx.send(f"🗑️ **{haku}** poistettu.")
 
 # ==========================================
-# 4. TARKISTUSLOOPPI
+# 5. TARKISTUSLOOPPI
 # ==========================================
 @tasks.loop(seconds=60)
 async def tarkistuskierros():
@@ -125,7 +150,6 @@ async def tarkistuskierros():
             guild = bot.get_guild(server["_id"])
             if not guild: continue
             
-            # HAETAAN ROOLI TIETOKANNASTA
             role_id = server.get("rooli_id")
             role = guild.get_role(role_id) if role_id else None
 
@@ -135,7 +159,7 @@ async def tarkistuskierros():
                     tdoc = await tilat_col.find_one({"_id": tid})
                     oli_live, on_live, ldata = (tdoc or {}).get("live", False), False, {}
 
-                    # Tarkistukset (YT/Twitch/Kick)
+                    # --- Tarkistukset ---
                     if s["tyyppi"] == "youtube":
                         async with session.get(f"https://www.googleapis.com/youtube/v3/channels?part=snippet&id={s['yt_id']}&key={os.getenv('YT_API_KEY')}") as r:
                             d = await r.json()
@@ -166,10 +190,14 @@ async def tarkistuskierros():
                             kanava = bot.get_channel(s["kanava_id"])
                             if kanava:
                                 embed = discord.Embed(title=ldata["t"], url=ldata["u"], color=0x9b59b6).set_image(url=ldata["i"])
-                                msg = await kanava.send(content=f"🔴 **{s['nimi']}** on livenä!", embed=embed)
+                                content = f"🔴 **{s['nimi']}** on livenä!"
+                                if role: content += f" {role.mention}"
+                                msg = await kanava.send(content=content, embed=embed)
                                 v_id = msg.id
                         await tilat_col.update_one({"_id": tid}, {"$set": {"live": True, "viesti_id": v_id}}, upsert=True)
-                        if member and role: await member.add_roles(role)
+                        if member and role: 
+                            try: await member.add_roles(role)
+                            except: pass
                             
                     elif not on_live and oli_live:
                         if tdoc and tdoc.get("viesti_id"):
@@ -179,13 +207,17 @@ async def tarkistuskierros():
                                 await m.delete()
                             except: pass
                         await tilat_col.update_one({"_id": tid}, {"$set": {"live": False}, "$unset": {"viesti_id": ""}}, upsert=True)
-                        if member and role: await member.remove_roles(role)
+                        if member and role: 
+                            try: await member.remove_roles(role)
+                            except: pass
 
                 except Exception as e: print(f"⚠️ Virhe: {e}")
         bot.ensimmainen_kierros = False
 
 @bot.event
 async def on_ready():
+    # Asetetaan tila näkyväksi heti
+    await bot.change_presence(status=discord.Status.online, activity=discord.Activity(type=discord.ActivityType.watching, name="striimejä"))
     print(f"✅ Botti: {bot.user}")
     if not tarkistuskierros.is_running(): tarkistuskierros.start()
 

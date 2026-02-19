@@ -257,9 +257,10 @@ async def tarkistuskierros():
 
 @bot.event
 async def on_ready():
-    await bot.change_presence(status=discord.Status.online, activity=discord.Activity(type=discord.ActivityType.watching, name="striimejä"))
+    await bot.change_presence(status=discord.Status.online, activity=discord.Activity(type=discord.ActivityType.playing, name="!ohje"))
     print(f"✅ Botti: {bot.user}")
     if not tarkistuskierros.is_running(): tarkistuskierros.start()
 
 run()
 bot.run(os.getenv("DISCORD_TOKEN") or os.getenv("DISCORD_BOT_TOKEN"))
+

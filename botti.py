@@ -83,12 +83,53 @@ async def poista_rooli(ctx):
 
 @bot.command()
 async def ohje(ctx):
-    e = discord.Embed(title="📢 Striimibotin Ohjeet", color=0x9b59b6)
-    e.add_field(name="⚙️ Asetukset", value="`!aseta_rooli @rooli` (Määritä live-rooli)\n`!poista_rooli` (Poista pingaus)", inline=False)
-    e.add_field(name="➕ Lisääminen", value="`!yt_lisaa`, `!twitch_lisaa`, `!kick_lisaa` [nimi]", inline=False)
-    e.add_field(name="📋 Listat", value="`!yt_lista`, `!twitch_lista`, `!kick_lista`", inline=False)
-    e.add_field(name="📥 Muut", value="`!massatuonti @rooli`, `!poista [nimi]`", inline=False)
-    await ctx.send(embed=e)
+    """Luo kattavan ohje-viestin ylläpitäjille."""
+    embed = discord.Embed(
+        title="🤖 Teräsbot - Käyttöohjeet",
+        description="Tässä on kootusti kaikki komennot ja vinkit botin käyttöön.",
+        color=0x9b59b6
+    )
+
+    # ASETUKSET
+    embed.add_field(
+        name="⚙️ Asetukset (Admin)",
+        value="`!aseta_rooli @rooli` - Valitse rooli, joka annetaan liven ajaksi.\n"
+              "`!poista_rooli` - Poista roolin pingaus ja jako.\n"
+              "👉 *Luo kanava* **#tervetuloa** *automaattisia tervehdysviestejä varten.*",
+        inline=False
+    )
+
+    # SEURANNAN LISÄÄMINEN
+    embed.add_field(
+        name="➕ Seurannan lisääminen",
+        value="`!twitch_lisaa [nimi]`\n"
+              "`!kick_lisaa [nimi]`\n"
+              "`!yt_lisaa [nimi tai ID]`\n"
+              "`!massatuonti @rooli` - Tuo roolin jäsenet Twitch-seurantaan.",
+        inline=False
+    )
+
+    # YOUTUBE ID OHJE
+    embed.add_field(
+        name="🔍 YouTube-ID:n löytäminen",
+        value="Jos haku nimen perusteella epäonnistuu, käytä kanavan ID-tunnusta:\n"
+              "1. Avaa kanava selaimessa.\n"
+              "2. Kopioi osoitepalkista **UC**-alkuinen merkkijono.\n"
+              "*(Esim: `youtube.com/channel/UCxxxx...`)*\n"
+              "3. Käytä sitä: `!yt_lisaa UCxxxx...`",
+        inline=False
+    )
+
+    # LISTA JA POISTO
+    embed.add_field(
+        name="📋 Listat ja hallinta",
+        value="`!twitch_lista`, `!kick_lista`, `!yt_lista` - Näytä seurattavat.\n"
+              "`!poista [nimi]` - Lopeta kanavan seuranta.",
+        inline=False
+    )
+
+    embed.set_footer(text="Vinkki: Botti poistaa ilmoitukset automaattisesti striimin päätyttyä!")
+    await ctx.send(embed=embed)
 
 async def lisaa_seuranta(ctx, nimi, tyyppi, yt_id=None):
     if not ctx.author.guild_permissions.administrator: return
@@ -216,7 +257,6 @@ async def tarkistuskierros():
 
 @bot.event
 async def on_ready():
-    # Asetetaan tila näkyväksi heti
     await bot.change_presence(status=discord.Status.online, activity=discord.Activity(type=discord.ActivityType.watching, name="striimejä"))
     print(f"✅ Botti: {bot.user}")
     if not tarkistuskierros.is_running(): tarkistuskierros.start()

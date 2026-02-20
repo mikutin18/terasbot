@@ -54,13 +54,14 @@ async def loki(viesti, tyyppi="info"):
         except: pass
 
 # ==========================================
-# 3. KOMENNOT (OHJE-KOMENTO KORJATTU)
+# 3. KOMENNOT (KAIKKI DM-YHTEENSOPIVIA)
 # ==========================================
 
 @bot.command(name="ohje")
 async def ohje(ctx):
-    # Debug-print: näkyy Renderin logeissa kun tätä kutsutaan
-    print(f"Ohje-komentoa kutsuttu kanavalla: {ctx.channel.name}")
+    # Korjattu debug-tuloste: DM-kanavilla ei ole .name -attribuuttia
+    kanavan_nimi = ctx.channel.name if not isinstance(ctx.channel, discord.DMChannel) else "Yksityisviesti"
+    print(f"Ohje-komentoa kutsuttu: {kanavan_nimi}")
     
     embed = discord.Embed(
         title="🤖 Teräsbot - Ohjeet", 
@@ -78,24 +79,57 @@ async def ohje(ctx):
 
 @bot.command()
 async def aseta_rooli(ctx, role: discord.Role):
+    if isinstance(ctx.channel, discord.DMChannel):
+        return await ctx.send("❌ Tätä komentoa voi käyttää vain palvelimella.")
+        
     if not ctx.author.guild_permissions.administrator: return
+    
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"rooli_id": role.id}}, upsert=True)
     await ctx.send(f"✅ Ilmoitusrooli asetettu: **{role.name}**")
 
-@bot.command()
-async def twitch_lisaa(ctx, n):
+async def lisaa_seuranta(ctx, nimi, tyyppi):
+    if isinstance(ctx.channel, discord.DMChannel):
+        return await ctx.send("❌ Lisää seurattavat palvelimen kanavalla, jonne haluat ilmoitukset.")
+        
     if not ctx.author.guild_permissions.administrator: return
-    puhdas_nimi = n.lower().lstrip('@')
-    uusi = {"nimi": puhdas_nimi, "discord_id": ctx.author.id, "kanava_id": ctx.channel.id, "tyyppi": "twitch"}
+    
+    puhdas_nimi = nimi.lower().lstrip('@')
+    uusi = {"nimi": puhdas_nimi, "discord_id": ctx.author.id, "kanava_id": ctx.channel.id, "tyyppi": tyyppi}
+    
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi}}, upsert=True)
-    await ctx.send(f"✅ **{puhdas_nimi}** lisätty seurantaan!")
+    await ctx.send(f"✅ **{puhdas_nimi}** ({tyyppi}) lisätty seurantaan!")
     await loki(f"Uusi seuranta lisätty: {puhdas_nimi}")
 
-# --- VIRHEIDEN KÄSITTELY (AUTTAA SELVITTÄMÄÄN MIKSI EI TOIMI) ---
+@bot.command()
+async def twitch_lisaa(ctx, n): await lisaa_seuranta(ctx, n, "twitch")
+
+@bot.command()
+async def kick_lisaa(ctx, n): await lisaa_seuranta(ctx, n, "kick")
+
+@bot.command()
+async def yt_lisaa(ctx, n):
+    # YouTube-lisaa pidetään funktiona, jos olet toteuttanut haun aiemmin, 
+    # tässä se kutsuu lisaa_seurantaa
+    await lisaa_seuranta(ctx, n, "youtube")
+
+@bot.command()
+async def poista(ctx, *, haku):
+    if isinstance(ctx.channel, discord.DMChannel):
+        return await ctx.send("❌ Poista seurannat palvelimen kautta.")
+        
+    if not ctx.author.guild_permissions.administrator: return
+    
+    doc = await asetukset_col.find_one({"_id": ctx.guild.id})
+    if doc:
+        uudet = [s for s in doc.get("seurattavat", []) if haku.lower() not in s["nimi"].lower()]
+        await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"seurattavat": uudet}})
+        await ctx.send(f"🗑️ **{haku}** poistettu listalta.")
+
+# --- VIRHEIDEN KÄSITTELY ---
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
-        return # Sivuutetaan jos komentoa ei ole
+        return
     await loki(f"Komento-virhe ({ctx.command}): {error}", "error")
 
 # ==========================================
@@ -103,7 +137,6 @@ async def on_command_error(ctx, error):
 # ==========================================
 
 async def hae_uusi_twitch_token(session):
-    # (Pidetään sama kuin aiemmin)
     nyky = datetime.datetime.now()
     if bot.twitch_state["token"] and nyky < bot.twitch_state["vanhenee"]:
         return bot.twitch_state["token"]
@@ -150,7 +183,6 @@ async def tarkistuskierros():
                             await tilat_col.update_one({"_id": tid}, {"$set": {"live": True, "viesti_id": msg.id}}, upsert=True)
 
                     elif not on_live and oli_live:
-                        # (Poistetaan viesti jne.)
                         await tilat_col.update_one({"_id": tid}, {"$set": {"live": False}}, upsert=True)
 
                 except Exception as e:

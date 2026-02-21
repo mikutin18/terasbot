@@ -12,11 +12,11 @@ from threading import Thread
 load_dotenv()
 
 # ADMIN-KANAVAN ID LOKITUKSIA VARTEN
-ADMIN_LOGI_ID = int(os.getenv("ADMIN_LOGI_ID", 0)) 
+ADMIN_LOGI_ID = int(os.getenv("ADMIN_LOGI_ID", 0))
 
 # TÄRKEÄÄ: Kaikki intentsit päälle
 intents = discord.Intents.default()
-intents.message_content = True  # TÄMÄ ON PAKOLLINEN !OHJE-KOMENNOLLE
+intents.message_content = True  
 intents.members = True 
 intents.presences = True
 
@@ -44,6 +44,7 @@ def run_flask():
 async def loki(viesti, tyyppi="info"):
     aika = datetime.datetime.now().strftime("%H:%M:%S")
     print(f"[{aika}] [{tyyppi.upper()}] {viesti}")
+    
     if ADMIN_LOGI_ID != 0:
         try:
             admin_kanava = bot.get_channel(ADMIN_LOGI_ID) or await bot.fetch_channel(ADMIN_LOGI_ID)
@@ -51,18 +52,14 @@ async def loki(viesti, tyyppi="info"):
                 vari = 0x9b59b6 if tyyppi == "info" else 0xe74c3c
                 embed = discord.Embed(description=f"**{tyyppi.upper()}:** {viesti}", color=vari)
                 await admin_kanava.send(embed=embed)
-        except: pass
+        except Exception as e:
+            print(f"[{aika}] [ERROR] Lokiviestin lähetys Discordiin epäonnistui: {e}")
 
 # ==========================================
-# 3. KOMENNOT (KAIKKI DM-YHTEENSOPIVIA)
+# 3. KOMENNOT
 # ==========================================
-
 @bot.command(name="ohje")
 async def ohje(ctx):
-    # Korjattu debug-tuloste: DM-kanavilla ei ole .name -attribuuttia
-    kanavan_nimi = ctx.channel.name if not isinstance(ctx.channel, discord.DMChannel) else "Yksityisviesti"
-    print(f"Ohje-komentoa kutsuttu: {kanavan_nimi}")
-    
     embed = discord.Embed(
         title="🤖 Teräsbot - Ohjeet", 
         description="Tässä on listaus botin komennoista.",
@@ -98,7 +95,7 @@ async def lisaa_seuranta(ctx, nimi, tyyppi):
     
     await asetukset_col.update_one({"_id": ctx.guild.id}, {"$addToSet": {"seurattavat": uusi}}, upsert=True)
     await ctx.send(f"✅ **{puhdas_nimi}** ({tyyppi}) lisätty seurantaan!")
-    await loki(f"Uusi seuranta lisätty: {puhdas_nimi}")
+    await loki(f"Uusi seuranta lisätty: {puhdas_nimi} ({tyyppi})")
 
 @bot.command()
 async def twitch_lisaa(ctx, n): await lisaa_seuranta(ctx, n, "twitch")
@@ -107,10 +104,7 @@ async def twitch_lisaa(ctx, n): await lisaa_seuranta(ctx, n, "twitch")
 async def kick_lisaa(ctx, n): await lisaa_seuranta(ctx, n, "kick")
 
 @bot.command()
-async def yt_lisaa(ctx, n):
-    # YouTube-lisaa pidetään funktiona, jos olet toteuttanut haun aiemmin, 
-    # tässä se kutsuu lisaa_seurantaa
-    await lisaa_seuranta(ctx, n, "youtube")
+async def yt_lisaa(ctx, n): await lisaa_seuranta(ctx, n, "youtube")
 
 @bot.command()
 async def poista(ctx, *, haku):
@@ -125,7 +119,6 @@ async def poista(ctx, *, haku):
         await asetukset_col.update_one({"_id": ctx.guild.id}, {"$set": {"seurattavat": uudet}})
         await ctx.send(f"🗑️ **{haku}** poistettu listalta.")
 
-# --- VIRHEIDEN KÄSITTELY ---
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
@@ -133,22 +126,55 @@ async def on_command_error(ctx, error):
     await loki(f"Komento-virhe ({ctx.command}): {error}", "error")
 
 # ==========================================
-# 4. TARKISTUSLOOPPI (YKSINKERTAISTETTU TWITCH)
+# 4. API TARKISTUSFUNKTIOT (REFAKTOROITU)
 # ==========================================
-
 async def hae_uusi_twitch_token(session):
     nyky = datetime.datetime.now()
     if bot.twitch_state["token"] and nyky < bot.twitch_state["vanhenee"]:
         return bot.twitch_state["token"]
+    
     url = "https://id.twitch.tv/oauth2/token"
     params = {"client_id": os.getenv("TWITCH_ID"), "client_secret": os.getenv("TWITCH_SECRET"), "grant_type": "client_credentials"}
+    
     async with session.post(url, data=params) as res:
         if res.status == 200:
             data = await res.json()
-            bot.twitch_state.update({"token": data["access_token"], "vanhenee": nyky + datetime.timedelta(seconds=data["expires_in"] - 60)})
+            bot.twitch_state.update({
+                "token": data["access_token"], 
+                "vanhenee": nyky + datetime.timedelta(seconds=data["expires_in"] - 60)
+            })
             return data["access_token"]
     return None
 
+async def tarkista_twitch(session, nimi):
+    tk = await hae_uusi_twitch_token(session)
+    if not tk: return False, {}
+    
+    headers = {"Client-ID": os.getenv("TWITCH_ID"), "Authorization": f"Bearer {tk}"}
+    async with session.get(f"https://api.twitch.tv/helix/streams?user_login={nimi}", headers=headers) as r:
+        if r.status == 200:
+            d = await r.json()
+            if d.get("data"):
+                st = d["data"][0]
+                return True, {
+                    "t": st["title"], 
+                    "u": f"https://twitch.tv/{nimi}", 
+                    "i": st["thumbnail_url"].replace("{width}", "1280").replace("{height}", "720"),
+                    "color": 0x6441a5
+                }
+    return False, {}
+
+async def tarkista_youtube(session, nimi):
+    # TODO: Lisää YouTube API logiikka tänne
+    return False, {}
+
+async def tarkista_kick(session, nimi):
+    # TODO: Lisää Kick API logiikka tänne
+    return False, {}
+
+# ==========================================
+# 5. PÄÄLOOPPI
+# ==========================================
 @tasks.loop(seconds=60)
 async def tarkistuskierros():
     async with aiohttp.ClientSession() as session:
@@ -156,37 +182,43 @@ async def tarkistuskierros():
             guild = bot.get_guild(server["_id"])
             if not guild: continue
             
+            # Haetaan palvelimen asettama rooli pingausta varten
+            rooli_id = server.get("rooli_id")
+            ping_teksti = f"<@&{rooli_id}> " if rooli_id else ""
+            
             for s in server.get("seurattavat", []):
                 try:
-                    tid = f"{guild.id}_{s['nimi']}"
+                    # Lisätty s["tyyppi"] ID:hen, jotta samannimiset eri alustoilla eivät mene sekaisin
+                    tid = f"{guild.id}_{s['nimi']}_{s['tyyppi']}"
                     tdoc = await tilat_col.find_one({"_id": tid})
                     oli_live = (tdoc or {}).get("live", False)
                     on_live, ldata = False, {}
 
+                    # Kutsuu oikeaa funktiota alustan perusteella
                     if s["tyyppi"] == "twitch":
-                        tk = await hae_uusi_twitch_token(session)
-                        if tk:
-                            headers = {"Client-ID": os.getenv("TWITCH_ID"), "Authorization": f"Bearer {tk}"}
-                            async with session.get(f"https://api.twitch.tv/helix/streams?user_login={s['nimi']}", headers=headers) as r:
-                                if r.status == 200:
-                                    d = await r.json()
-                                    if d.get("data"):
-                                        st = d["data"][0]
-                                        on_live, ldata = True, {"t": st["title"], "u": f"https://twitch.tv/{s['nimi']}", "i": st["thumbnail_url"].replace("{width}", "1280").replace("{height}", "720")}
+                        on_live, ldata = await tarkista_twitch(session, s["nimi"])
+                    elif s["tyyppi"] == "youtube":
+                        on_live, ldata = await tarkista_youtube(session, s["nimi"])
+                    elif s["tyyppi"] == "kick":
+                        on_live, ldata = await tarkista_kick(session, s["nimi"])
 
+                    # Jos striimi alkoi
                     if on_live and not oli_live:
                         kanava = bot.get_channel(s["kanava_id"]) or await bot.fetch_channel(s["kanava_id"])
                         if kanava:
-                            embed = discord.Embed(title=ldata["t"], url=ldata["u"], color=0x6441a5)
-                            embed.set_image(url=ldata["i"])
-                            msg = await kanava.send(content=f"🔴 **{s['nimi']}** on livenä!", embed=embed)
+                            embed = discord.Embed(title=ldata["t"], url=ldata["u"], color=ldata.get("color", 0x9b59b6))
+                            if "i" in ldata:
+                                embed.set_image(url=ldata["i"])
+                                
+                            msg = await kanava.send(content=f"{ping_teksti}🔴 **{s['nimi']}** on livenä!", embed=embed)
                             await tilat_col.update_one({"_id": tid}, {"$set": {"live": True, "viesti_id": msg.id}}, upsert=True)
 
+                    # Jos striimi loppui
                     elif not on_live and oli_live:
                         await tilat_col.update_one({"_id": tid}, {"$set": {"live": False}}, upsert=True)
 
                 except Exception as e:
-                    print(f"Silmukkavirhe: {e}")
+                    await loki(f"Silmukkavirhe seurattavalla {s['nimi']}: {e}", "error")
 
 @bot.event
 async def on_ready():
@@ -195,7 +227,7 @@ async def on_ready():
         tarkistuskierros.start()
 
 # ==========================================
-# KÄYNNISTYS
+# 6. KÄYNNISTYS
 # ==========================================
 if __name__ == "__main__":
     Thread(target=run_flask, daemon=True).start()

@@ -124,13 +124,25 @@ async def ohje(ctx):
 
 @bot.command()
 async def twitch_lisaa(ctx, nimi: str):
+    # Lasketaan nykyiset kanavat tällä palvelimella
+    count = await collection.count_documents({"guild_id": ctx.guild.id})
+    
+    if count >= 75:
+        return await ctx.send("❌ Tällä palvelimella on jo 75 seurattavaa kanavaa. Se on maksimimäärä vakauden takaamiseksi.")
+
     await collection.insert_one({"guild_id": ctx.guild.id, "nimi": nimi.lower(), "alusta": "twitch", "on_livenä": False})
-    await ctx.send(f"💜 Lisätty Twitch-kanava **{nimi}** seurantaan!")
+    await ctx.send(f"💜 Lisätty Twitch-kanava **{nimi}** seurantaan! ({count + 1}/75)")
 
 @bot.command()
 async def kick_lisaa(ctx, nimi: str):
+    # Lasketaan nykyiset kanavat tällä palvelimella
+    count = await collection.count_documents({"guild_id": ctx.guild.id})
+    
+    if count >= 75:
+        return await ctx.send("❌ Tällä palvelimella on jo 75 seurattavaa kanavaa. Se on maksimimäärä vakauden takaamiseksi.")
+
     await collection.insert_one({"guild_id": ctx.guild.id, "nimi": nimi.lower(), "alusta": "kick", "on_livenä": False})
-    await ctx.send(f"💚 Lisätty Kick-kanava **{nimi}** seurantaan!")
+    await ctx.send(f"💚 Lisätty Kick-kanava **{nimi}** seurantaan! ({count + 1}/75)")
 
 @bot.command()
 async def aseta_rooli(ctx, rooli: discord.Role):
@@ -141,11 +153,14 @@ async def aseta_rooli(ctx, rooli: discord.Role):
 async def lista(ctx):
     cursor = collection.find({"guild_id": ctx.guild.id})
     teksti = ""
+    count = 0
     async for k in cursor:
         emoji = "💜" if k["alusta"] == "twitch" else "💚"
         teksti += f"{emoji} {k['nimi']} ({k['alusta']})\n"
+        count += 1
     
     embed = discord.Embed(title="Seurattavat kanavat", description=teksti or "Ei seurattavia kanavia.", color=discord.Color.blue())
+    embed.set_footer(text=f"Käytössä {count}/75 paikkaa")
     await ctx.send(embed=embed)
 
 @bot.event

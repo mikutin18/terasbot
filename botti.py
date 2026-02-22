@@ -2,19 +2,19 @@ import discord
 from discord.ext import commands, tasks
 import aiohttp
 import os
-import json
 import threading
 from flask import Flask
+from motor.motor_asyncio import AsyncIOMotorClient # <--- UUSI: MongoDB-tuki
 
 # --- ASETUKSET ---
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
 TWITCH_ID = os.getenv("TWITCH_ID")
 TWITCH_SECRET = os.getenv("TWITCH_SECRET")
+MONGO_URL = os.getenv("MONGO_URL") # <--- LISÄÄ TÄMÄ RENDERIIN
 
 TARGET_ROLE_NAME = "Striimaajat"
 PING_ROLE_NAME = "jäsen"
 TARGET_CHANNEL_NAME = "livessä"
-MANUAL_FILE = "manuaaliset.json"
 
 # Botin alustus
 intents = discord.Intents.default()
@@ -23,18 +23,32 @@ intents.members = True
 intents.presences = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
+# Tietokannan alustus
+db_client = AsyncIOMotorClient(MONGO_URL)
+db = db_client["terasbot_db"]
+collection = db["manuaaliset_striimaajat"]
+
 # Muisti: { "tunniste": viesti_id }
 active_streams = {}
 
-# --- APUFUNKTIOT ---
+# --- APUFUNKTIOT (MONGODB-VERSIOT) ---
 
-def lataa_manuaaliset():
-    if os.path.exists(MANUAL_FILE):
-        with open(MANUAL_FILE, "r") as f: return json.load(f)
-    return []
+async def hae_manuaaliset_db():
+    cursor = collection.find({})
+    nimet = []
+    async for doc in cursor:
+        nimet.append(doc["nimi"])
+    return nimet
 
-def tallenna_manuaaliset(lista):
-    with open(MANUAL_FILE, "w") as f: json.dump(lista, f)
+async def lisaa_manuaalinen_db(nimi):
+    await collection.update_one(
+        {"nimi": nimi.lower()}, 
+        {"$set": {"nimi": nimi.lower()}}, 
+        upsert=True
+    )
+
+async def poista_manuaalinen_db(nimi):
+    await collection.delete_one({"nimi": nimi.lower()})
 
 async def hae_twitch_token():
     url = f"https://id.twitch.tv/oauth2/token?client_id={TWITCH_ID}&client_secret={TWITCH_SECRET}&grant_type=client_credentials"
@@ -55,46 +69,28 @@ async def tarkista_twitch_api(nimet, token):
 # Flask-palvelin
 app = Flask(__name__)
 @app.route('/')
-def home(): return "Botti on käynnissä!"
+def home(): return "Botti on käynnissä (MongoDB-tila)!"
 
 # --- KOMENNOT ---
 
 @bot.command()
 async def lisaa(ctx, nimi: str):
-    """Lisää Twitch-nimen seurantaan (vaatii admin-oikeudet)."""
     if not ctx.author.guild_permissions.administrator: return
-    nimet = lataa_manuaaliset()
-    nimi = nimi.lower()
-    if nimi not in nimet:
-        nimet.append(nimi)
-        tallenna_manuaaliset(nimet)
-        await ctx.send(f"✅ **{nimi}** lisätty Twitch-seurantaan!")
-    else:
-        await ctx.send("ℹ️ Nimi on jo listalla.")
+    await lisaa_manuaalinen_db(nimi)
+    await ctx.send(f"✅ **{nimi}** tallennettu tietokantaan!")
 
 @bot.command()
 async def poista(ctx, nimi: str):
-    """Poistaa nimen manuaalisesta seurannasta."""
     if not ctx.author.guild_permissions.administrator: return
-    nimet = lataa_manuaaliset()
-    if nimi.lower() in nimet:
-        nimet.remove(nimi.lower())
-        tallenna_manuaaliset(nimet)
-        await ctx.send(f"🗑️ **{nimi}** poistettu.")
-
-@bot.command()
-async def ohje(ctx):
-    embed = discord.Embed(title="📢 TeräsBot Ohjeet", color=discord.Color.blue())
-    embed.add_field(name="🎮 Automaatio", value=f"Seuraa kaikkia, joilla on **{TARGET_ROLE_NAME}**-rooli.", inline=False)
-    embed.add_field(name="➕ Manuaalinen (Admin)", value="`!lisaa [nimi]` - Seuraa nimeä suoraan Twitchistä.\n`!poista [nimi]` - Poista seuranta.", inline=False)
-    await ctx.send(embed=embed)
+    await poista_manuaalinen_db(nimi)
+    await ctx.send(f"🗑️ **{nimi}** poistettu tietokannasta.")
 
 # --- LOOPPI ---
 
 @tasks.loop(seconds=30)
 async def stream_check_loop():
     token = await hae_twitch_token()
-    manuaaliset_nimet = lataa_manuaaliset()
+    manuaaliset_nimet = await hae_manuaaliset_db()
     api_tulokset = await tarkista_twitch_api(manuaaliset_nimet, token)
 
     for guild in bot.guilds:
@@ -103,7 +99,7 @@ async def stream_check_loop():
         ping_role = discord.utils.get(guild.roles, name=PING_ROLE_NAME)
         if not channel: continue
 
-        loytyneet_livenä = {} # {user_key: (otsikko, peli, url, kuva, nimi)}
+        loytyneet_livenä = {}
 
         # 1. TARKISTA ROOLILAISET (Discord Presence)
         if watch_role:
@@ -121,8 +117,7 @@ async def stream_check_loop():
             img = s['thumbnail_url'].replace('{width}x{height}', '1280x720')
             loytyneet_livenä[f"api-{user_login}"] = (s['title'], s['game_name'], f"https://twitch.tv/{user_login}", img, s['user_name'])
 
-        # ILMOITUKSET JA SIIVOUS
-        # Lähetys
+        # Viestien hallinta
         for key, info in loytyneet_livenä.items():
             if key not in active_streams:
                 emb = discord.Embed(title=info[0], url=info[2], color=discord.Color.purple())
@@ -132,7 +127,7 @@ async def stream_check_loop():
                 msg = await channel.send(content=f"{ping_role.mention if ping_role else ''} {info[4]} aloitti!", embed=emb)
                 active_streams[key] = msg.id
 
-        # Poisto
+        # Siivous
         for key in list(active_streams.keys()):
             if key not in loytyneet_livenä:
                 try:
@@ -147,5 +142,6 @@ async def on_ready():
     if not stream_check_loop.is_running(): stream_check_loop.start()
 
 if __name__ == "__main__":
-    threading.Thread(target=lambda: app.run(host='0.0.0.0', port=int(os.getenv("PORT", 8080))), daemon=True).start()
+    port = int(os.getenv("PORT", 8080))
+    threading.Thread(target=lambda: app.run(host='0.0.0.0', port=port), daemon=True).start()
     bot.run(DISCORD_TOKEN)

@@ -1,169 +1,151 @@
 import discord
 from discord.ext import commands, tasks
+import aiohttp
 import os
-from flask import Flask
+import json
 import threading
+from flask import Flask
 
 # --- ASETUKSET ---
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
-TARGET_ROLE_NAME = "Striimaajat"  # Rooli, jota botti vahtii
-PING_ROLE_NAME = "jäsen"          # Rooli, jota botti pingaa ilmoituksessa
-TARGET_CHANNEL_NAME = "livessä"    # Kanava, jonne ilmoitukset lähetetään
+TWITCH_ID = os.getenv("TWITCH_ID")
+TWITCH_SECRET = os.getenv("TWITCH_SECRET")
 
-# Botin alustus - Muista kytkeä Developer Portalista: Presence ja Members Intent!
+TARGET_ROLE_NAME = "Striimaajat"
+PING_ROLE_NAME = "jäsen"
+TARGET_CHANNEL_NAME = "livessä"
+MANUAL_FILE = "manuaaliset.json"
+
+# Botin alustus
 intents = discord.Intents.default()
 intents.message_content = True
-intents.members = True      
-intents.presences = True    
+intents.members = True
+intents.presences = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-# Sanakirja, joka muistaa lähetyt viestit: { "user_id": viesti_id }
+# Muisti: { "tunniste": viesti_id }
 active_streams = {}
 
-# Flask-palvelin pitämään botti käynnissä (Render/Uptime-keepalive)
+# --- APUFUNKTIOT ---
+
+def lataa_manuaaliset():
+    if os.path.exists(MANUAL_FILE):
+        with open(MANUAL_FILE, "r") as f: return json.load(f)
+    return []
+
+def tallenna_manuaaliset(lista):
+    with open(MANUAL_FILE, "w") as f: json.dump(lista, f)
+
+async def hae_twitch_token():
+    url = f"https://id.twitch.tv/oauth2/token?client_id={TWITCH_ID}&client_secret={TWITCH_SECRET}&grant_type=client_credentials"
+    async with aiohttp.ClientSession() as session:
+        async with session.post(url) as resp:
+            data = await resp.json()
+            return data.get("access_token")
+
+async def tarkista_twitch_api(nimet, token):
+    if not nimet: return []
+    url = "https://api.twitch.tv/helix/streams?" + "&".join([f"user_login={n}" for n in nimet])
+    headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {token}"}
+    async with aiohttp.ClientSession() as session:
+        async with session.get(url, headers=headers) as resp:
+            data = await resp.json()
+            return data.get("data", [])
+
+# Flask-palvelin
 app = Flask(__name__)
 @app.route('/')
-def home(): return "Striimivahti thumbnail-tuella ja jäsen-pingillä on päällä!"
-
-def run_flask():
-    app.run(host='0.0.0.0', port=int(os.getenv("PORT", 8080)))
+def home(): return "Botti on käynnissä!"
 
 # --- KOMENNOT ---
 
 @bot.command()
-async def ohje(ctx):
-    embed = discord.Embed(
-        title="📢 TeräsBot – Striimivahdin Ohjeet", 
-        description="Botti seuraa automaattisesti palvelimen striimaajia ja ilmoittaa heistä tällä kanavalla.",
-        color=discord.Color.blue()
-    )
-
-    embed.add_field(
-        name="🎮 Striimaajille", 
-        value="1️⃣ **Yhdistä tilit:** Varmista, että Twitch/YouTube on yhdistetty Discordiin (Asetukset -> Yhteydet).\n"
-              "2️⃣ **Status päälle:** Pidä 'Streaming'-tila näkyvissä Discord-profiilissasi.\n"
-              "3️⃣ **Rooli:** Kun sinulla on **Striimaajat**-rooli, botti hoitaa ilmoitukset puolestasi.", 
-        inline=False
-    )
-
-    embed.add_field(
-        name="🔔 Ilmoitukset", 
-        value="Botti pingaa **@jäsen** -roolin aina, kun uusi striimi alkaa.\n"
-              "🗑️ **Automaattinen siivous:** Ilmoitusviesti poistetaan kanavalta heti, kun striimi päättyy.", 
-        inline=False
-    )
-
-    embed.add_field(
-        name="⚙️ Komennot", 
-        value="`!lista` - Näyttää ketkä ovat tällä hetkellä livenä.\n"
-              "`!ohje`  - Näyttää tämän ohjeen.", 
-        inline=False
-    )
-
-    if bot.user.avatar:
-        embed.set_thumbnail(url=bot.user.avatar.url)
-    embed.set_footer(text="TeräsBot – Automaattinen striimivahti")
-    
-    await ctx.send(embed=embed)
+async def lisaa(ctx, nimi: str):
+    """Lisää Twitch-nimen seurantaan (vaatii admin-oikeudet)."""
+    if not ctx.author.guild_permissions.administrator: return
+    nimet = lataa_manuaaliset()
+    nimi = nimi.lower()
+    if nimi not in nimet:
+        nimet.append(nimi)
+        tallenna_manuaaliset(nimet)
+        await ctx.send(f"✅ **{nimi}** lisätty Twitch-seurantaan!")
+    else:
+        await ctx.send("ℹ️ Nimi on jo listalla.")
 
 @bot.command()
-async def lista(ctx):
-    """Näyttää listan parhaillaan livenä olevista Striimaajat-roolilaisista."""
-    if not active_streams:
-        return await ctx.send("⚪ Tällä hetkellä kukaan ei ole livenä.")
-    
-    teksti = ""
-    for user_id in active_streams:
-        member = ctx.guild.get_member(user_id)
-        if member:
-            teksti += f"🟣 {member.mention} on livenä!\n"
-    
-    embed = discord.Embed(title="Nyt livenä", description=teksti, color=discord.Color.purple())
+async def poista(ctx, nimi: str):
+    """Poistaa nimen manuaalisesta seurannasta."""
+    if not ctx.author.guild_permissions.administrator: return
+    nimet = lataa_manuaaliset()
+    if nimi.lower() in nimet:
+        nimet.remove(nimi.lower())
+        tallenna_manuaaliset(nimet)
+        await ctx.send(f"🗑️ **{nimi}** poistettu.")
+
+@bot.command()
+async def ohje(ctx):
+    embed = discord.Embed(title="📢 TeräsBot Ohjeet", color=discord.Color.blue())
+    embed.add_field(name="🎮 Automaatio", value=f"Seuraa kaikkia, joilla on **{TARGET_ROLE_NAME}**-rooli.", inline=False)
+    embed.add_field(name="➕ Manuaalinen (Admin)", value="`!lisaa [nimi]` - Seuraa nimeä suoraan Twitchistä.\n`!poista [nimi]` - Poista seuranta.", inline=False)
     await ctx.send(embed=embed)
 
-# --- AUTOMAATIO-LOGIIKKA ---
+# --- LOOPPI ---
 
 @tasks.loop(seconds=30)
 async def stream_check_loop():
+    token = await hae_twitch_token()
+    manuaaliset_nimet = lataa_manuaaliset()
+    api_tulokset = await tarkista_twitch_api(manuaaliset_nimet, token)
+
     for guild in bot.guilds:
-        # Haetaan tarvittavat roolit ja kanava
+        channel = discord.utils.get(guild.text_channels, name=TARGET_CHANNEL_NAME)
         watch_role = discord.utils.get(guild.roles, name=TARGET_ROLE_NAME)
         ping_role = discord.utils.get(guild.roles, name=PING_ROLE_NAME)
-        channel = discord.utils.get(guild.text_channels, name=TARGET_CHANNEL_NAME)
+        if not channel: continue
 
-        if not watch_role or not channel:
-            continue
+        loytyneet_livenä = {} # {user_key: (otsikko, peli, url, kuva, nimi)}
 
-        # Käydään läpi kaikki, joilla on seurattava rooli (Striimaajat)
-        for member in watch_role.members:
-            stream_activity = None
-            for activity in member.activities:
-                if isinstance(activity, discord.Streaming):
-                    stream_activity = activity
-                    break
-            
-            user_key = member.id
+        # 1. TARKISTA ROOLILAISET (Discord Presence)
+        if watch_role:
+            for m in watch_role.members:
+                for act in m.activities:
+                    if isinstance(act, discord.Streaming):
+                        img = act.assets.get('large_image', '')
+                        if img.startswith("twitch:"):
+                            img = f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{img.replace('twitch:', '')}-1280x720.jpg"
+                        loytyneet_livenä[f"discord-{m.id}"] = (act.name, act.game, act.url, img, m.display_name)
 
-            # 1. JOS KÄYTTÄJÄ ALOITTI STRIIMIN
-            if stream_activity and user_key not in active_streams:
-                embed = discord.Embed(
-                    title=stream_activity.name,
-                    url=stream_activity.url,
-                    color=discord.Color.purple()
-                )
-                embed.set_author(name=f"{member.display_name} on nyt livenä!", icon_url=member.display_avatar.url)
-                embed.add_field(name="Peli", value=stream_activity.game or "Ei määritelty", inline=True)
-                
-                # --- THUMBNAIL LOGIIKKA ---
-                if stream_activity.assets:
-                    large_image = stream_activity.assets.get('large_image')
-                    if large_image:
-                        if large_image.startswith("twitch:"):
-                            twitch_user = large_image.replace("twitch:", "")
-                            thumb_url = f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{twitch_user}-1280x720.jpg"
-                            embed.set_image(url=thumb_url)
-                        else:
-                            embed.set_image(url=large_image)
+        # 2. TARKISTA MANUAALISET (Twitch API)
+        for s in api_tulokset:
+            user_login = s['user_login'].lower()
+            img = s['thumbnail_url'].replace('{width}x{height}', '1280x720')
+            loytyneet_livenä[f"api-{user_login}"] = (s['title'], s['game_name'], f"https://twitch.tv/{user_login}", img, s['user_name'])
 
-                embed.set_footer(text="Ilmoitus poistetaan automaattisesti striimin päätyttyä.")
-                
+        # ILMOITUKSET JA SIIVOUS
+        # Lähetys
+        for key, info in loytyneet_livenä.items():
+            if key not in active_streams:
+                emb = discord.Embed(title=info[0], url=info[2], color=discord.Color.purple())
+                emb.set_author(name=f"{info[4]} on livenä!")
+                emb.add_field(name="Peli", value=info[1])
+                emb.set_image(url=info[3])
+                msg = await channel.send(content=f"{ping_role.mention if ping_role else ''} {info[4]} aloitti!", embed=emb)
+                active_streams[key] = msg.id
+
+        # Poisto
+        for key in list(active_streams.keys()):
+            if key not in loytyneet_livenä:
                 try:
-                    # Määritetään pingattava sisältö
-                    content_ping = ping_role.mention if ping_role else "@everyone"
-                    
-                    sent_msg = await channel.send(content=f"{content_ping} – {member.mention} aloitti striimin!", embed=embed)
-                    active_streams[user_key] = sent_msg.id
-                    print(f"✅ Ilmoitus lähetetty: {member.display_name} (Ping: {PING_ROLE_NAME})")
-                except Exception as e:
-                    print(f"❌ Virhe viestin lähetyksessä: {e}")
-
-            # 2. JOS KÄYTTÄJÄ LOPETTI STRIIMIN
-            elif not stream_activity and user_key in active_streams:
-                try:
-                    msg_id = active_streams.pop(user_key)
-                    old_msg = await channel.fetch_message(msg_id)
+                    m_id = active_streams.pop(key)
+                    old_msg = await channel.fetch_message(m_id)
                     await old_msg.delete()
-                    print(f"🧹 Ilmoitus poistettu: {member.display_name} lopetti.")
-                except Exception as e:
-                    # Viesti saattaa olla jo poistettu manuaalisesti
-                    if user_key in active_streams: 
-                        active_streams.pop(user_key, None)
-                    print(f"ℹ️ Viestiä ei voitu poistaa (ehkä jo poistettu): {e}")
-
-# --- TAPAHTUMAT ---
+                except: pass
 
 @bot.event
 async def on_ready():
-    print(f"---")
-    print(f"✅ Botti: {bot.user.name}")
-    print(f"⚙️ Seurataan roolia: {TARGET_ROLE_NAME}")
-    print(f"⚙️ Pingataan roolia: {PING_ROLE_NAME}")
-    print(f"⚙️ Kanava: {TARGET_CHANNEL_NAME}")
-    print(f"---")
-    if not stream_check_loop.is_running():
-        stream_check_loop.start()
+    print(f"✅ Botti {bot.user} valmis.")
+    if not stream_check_loop.is_running(): stream_check_loop.start()
 
-# --- KÄYNNISTYS ---
 if __name__ == "__main__":
-    threading.Thread(target=run_flask, daemon=True).start()
+    threading.Thread(target=lambda: app.run(host='0.0.0.0', port=int(os.getenv("PORT", 8080))), daemon=True).start()
     bot.run(DISCORD_TOKEN)

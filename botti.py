@@ -6,7 +6,7 @@ import threading
 
 # --- ASETUKSET ---
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
-TARGET_ROLE_NAME = "Striimaajat"
+TARGET_ROLE_NAME = "jäsen"
 TARGET_CHANNEL_NAME = "livessä"
 
 # Botin alustus - Muista kytkeä Developer Portalista: Presence ja Members Intent!
@@ -92,3 +92,4 @@ async def on_ready():
 if __name__ == "__main__":
     threading.Thread(target=run_flask, daemon=True).start()
     bot.run(DISCORD_TOKEN)
+

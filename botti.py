@@ -2,40 +2,53 @@ import discord
 from discord.ext import commands, tasks
 import aiohttp
 import os
-from motor.motor_asyncio import AsyncIOMotorClient
-from dotenv import load_dotenv
-from flask import Flask
 import threading
+from flask import Flask
+from motor.motor_asyncio import AsyncIOMotorClient # <--- UUSI: MongoDB-tuki
 
-load_dotenv()
-
-# Konfiguraatio (Vain Twitch ja Kick jäljellä)
+# --- ASETUKSET ---
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
-MONGO_URL = os.getenv("MONGO_URL")
 TWITCH_ID = os.getenv("TWITCH_ID")
 TWITCH_SECRET = os.getenv("TWITCH_SECRET")
-ADMIN_LOGI_ID = int(os.getenv("ADMIN_LOGI_ID"))
+MONGO_URL = os.getenv("MONGO_URL") # <--- LISÄÄ TÄMÄ RENDERIIN
+
+TARGET_ROLE_NAME = "Striimaajat"
+PING_ROLE_NAME = "jäsen"
+TARGET_CHANNEL_NAME = "livessä"
 
 # Botin alustus
 intents = discord.Intents.default()
 intents.message_content = True
+intents.members = True
+intents.presences = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
-# Tietokanta
-cluster = AsyncIOMotorClient(MONGO_URL)
-db = cluster["striimibotti"]
-collection = db["seurattavat"]
-settings = db["asetukset"]
+# Tietokannan alustus
+db_client = AsyncIOMotorClient(MONGO_URL)
+db = db_client["terasbot_db"]
+collection = db["manuaaliset_striimaajat"]
 
-# Flask-palvelin Renderiä varten
-app = Flask(__name__)
-@app.route('/')
-def home(): return "Botti on päällä!"
+# Muisti: { "tunniste": viesti_id }
+active_streams = {}
 
-def run_flask():
-    app.run(host='0.0.0.0', port=int(os.getenv("PORT", 8080)))
+# --- APUFUNKTIOT (MONGODB-VERSIOT) ---
 
-# --- APUFUNKTIOT ---
+async def hae_manuaaliset_db():
+    cursor = collection.find({})
+    nimet = []
+    async for doc in cursor:
+        nimet.append(doc["nimi"])
+    return nimet
+
+async def lisaa_manuaalinen_db(nimi):
+    await collection.update_one(
+        {"nimi": nimi.lower()}, 
+        {"$set": {"nimi": nimi.lower()}}, 
+        upsert=True
+    )
+
+async def poista_manuaalinen_db(nimi):
+    await collection.delete_one({"nimi": nimi.lower()})
 
 async def hae_twitch_token():
     url = f"https://id.twitch.tv/oauth2/token?client_id={TWITCH_ID}&client_secret={TWITCH_SECRET}&grant_type=client_credentials"
@@ -44,115 +57,91 @@ async def hae_twitch_token():
             data = await resp.json()
             return data.get("access_token")
 
-async def tarkista_twitch(nimi, token):
-    url = f"https://api.twitch.tv/helix/streams?user_login={nimi}"
+async def tarkista_twitch_api(nimet, token):
+    if not nimet: return []
+    url = "https://api.twitch.tv/helix/streams?" + "&".join([f"user_login={n}" for n in nimet])
     headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {token}"}
     async with aiohttp.ClientSession() as session:
         async with session.get(url, headers=headers) as resp:
             data = await resp.json()
-            if data.get("data"):
-                s = data["data"][0]
-                return {"live": True, "otsikko": s["title"], "peli": s["game_name"], "kuva": s["thumbnail_url"].format(width=1280, height=720)}
-            return {"live": False}
+            return data.get("data", [])
 
-async def tarkista_kick(nimi):
-    url = f"https://kick.com/api/v1/channels/{nimi}"
-    headers = {"User-Agent": "Mozilla/5.0"}
-    async with aiohttp.ClientSession() as session:
-        try:
-            async with session.get(url, headers=headers) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    if data.get("livestream"):
-                        ls = data["livestream"]
-                        return {"live": True, "otsikko": ls["session_title"], "peli": ls["categories"][0]["name"], "kuva": ls["thumbnail"]["url"]}
-                return {"live": False}
-        except:
-            return {"live": False}
-
-# --- LOOPPI ---
-
-@tasks.loop(seconds=60)
-async def tarkistus_looppi():
-    token = await hae_twitch_token()
-    cursor = collection.find({})
-    
-    async for kanava in cursor:
-        tulos = None
-        url = ""
-        vari = discord.Color.purple()
-        
-        if kanava["alusta"] == "twitch":
-            tulos = await tarkista_twitch(kanava["nimi"], token)
-            url = f"https://twitch.tv/{kanava['nimi']}"
-            vari = discord.Color.purple()
-        elif kanava["alusta"] == "kick":
-            tulos = await tarkista_kick(kanava["nimi"])
-            url = f"https://kick.com/{kanava['nimi']}"
-            vari = discord.Color.green()
-
-        if tulos and tulos["live"]:
-            if not kanava.get("on_livenä", False):
-                # Lähetetään ilmoitus
-                guild_settings = await settings.find_one({"guild_id": kanava["guild_id"]})
-                channel_id = guild_settings.get("ilmoitus_kanava") if guild_settings else None
-                rooli_id = guild_settings.get("rooli_id") if guild_settings else None
-                
-                if channel_id:
-                    discord_kanava = bot.get_channel(channel_id)
-                    if discord_kanava:
-                        embed = discord.Embed(title=tulos["otsikko"], url=url, color=vari)
-                        embed.set_author(name=f"{kanava['nimi']} on nyt livenä!", icon_url=bot.user.avatar.url)
-                        embed.add_field(name="Kategoria", value=tulos["peli"], inline=True)
-                        embed.set_image(url=tulos["kuva"])
-                        
-                        content = f"<@&{rooli_id}>" if rooli_id else ""
-                        await discord_kanava.send(content=content, embed=embed)
-                
-                await collection.update_one({"_id": kanava["_id"]}, {"$set": {"on_livenä": True}})
-        else:
-            await collection.update_one({"_id": kanava["_id"]}, {"$set": {"on_livenä": False}})
+# Flask-palvelin
+app = Flask(__name__)
+@app.route('/')
+def home(): return "Botti on käynnissä (MongoDB-tila)!"
 
 # --- KOMENNOT ---
 
 @bot.command()
-async def ohje(ctx):
-    embed = discord.Embed(title="📢 Striimibotin Ohjeet", color=discord.Color.blue())
-    embed.add_field(name="⚙️ Admin", value="`!aseta_rooli @rooli` - Valitse pingattava rooli.\n`!poista [nimi]` - Poista kanava seurannasta.\n`!lista` - Näytä kaikki seurattavat.", inline=False)
-    embed.add_field(name="➕ Lisää seurattavia", value="💜 `!twitch_lisaa [nimi]` - Lisää Twitch-kanava.\n💚 `!kick_lisaa [nimi]` - Lisää Kick-kanava.", inline=False)
-    await ctx.send(embed=embed)
+async def lisaa(ctx, nimi: str):
+    if not ctx.author.guild_permissions.administrator: return
+    await lisaa_manuaalinen_db(nimi)
+    await ctx.send(f"✅ **{nimi}** tallennettu tietokantaan!")
 
 @bot.command()
-async def twitch_lisaa(ctx, nimi: str):
-    await collection.insert_one({"guild_id": ctx.guild.id, "nimi": nimi.lower(), "alusta": "twitch", "on_livenä": False})
-    await ctx.send(f"💜 Lisätty Twitch-kanava **{nimi}** seurantaan!")
+async def poista(ctx, nimi: str):
+    if not ctx.author.guild_permissions.administrator: return
+    await poista_manuaalinen_db(nimi)
+    await ctx.send(f"🗑️ **{nimi}** poistettu tietokannasta.")
 
-@bot.command()
-async def kick_lisaa(ctx, nimi: str):
-    await collection.insert_one({"guild_id": ctx.guild.id, "nimi": nimi.lower(), "alusta": "kick", "on_livenä": False})
-    await ctx.send(f"💚 Lisätty Kick-kanava **{nimi}** seurantaan!")
+# --- LOOPPI ---
 
-@bot.command()
-async def aseta_rooli(ctx, rooli: discord.Role):
-    await settings.update_one({"guild_id": ctx.guild.id}, {"$set": {"rooli_id": rooli.id, "ilmoitus_kanava": ctx.channel.id}}, upsert=True)
-    await ctx.send(f"✅ Ilmoitukset lähetetään tälle kanavalle ja pingataan roolia **{rooli.name}**.")
+@tasks.loop(seconds=30)
+async def stream_check_loop():
+    token = await hae_twitch_token()
+    manuaaliset_nimet = await hae_manuaaliset_db()
+    api_tulokset = await tarkista_twitch_api(manuaaliset_nimet, token)
 
-@bot.command()
-async def lista(ctx):
-    cursor = collection.find({"guild_id": ctx.guild.id})
-    teksti = ""
-    async for k in cursor:
-        emoji = "💜" if k["alusta"] == "twitch" else "💚"
-        teksti += f"{emoji} {k['nimi']} ({k['alusta']})\n"
-    
-    embed = discord.Embed(title="Seurattavat kanavat", description=teksti or "Ei seurattavia kanavia.", color=discord.Color.blue())
-    await ctx.send(embed=embed)
+    for guild in bot.guilds:
+        channel = discord.utils.get(guild.text_channels, name=TARGET_CHANNEL_NAME)
+        watch_role = discord.utils.get(guild.roles, name=TARGET_ROLE_NAME)
+        ping_role = discord.utils.get(guild.roles, name=PING_ROLE_NAME)
+        if not channel: continue
+
+        loytyneet_livenä = {}
+
+        # 1. TARKISTA ROOLILAISET (Discord Presence)
+        if watch_role:
+            for m in watch_role.members:
+                for act in m.activities:
+                    if isinstance(act, discord.Streaming):
+                        img = act.assets.get('large_image', '')
+                        if img.startswith("twitch:"):
+                            img = f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{img.replace('twitch:', '')}-1280x720.jpg"
+                        loytyneet_livenä[f"discord-{m.id}"] = (act.name, act.game, act.url, img, m.display_name)
+
+        # 2. TARKISTA MANUAALISET (Twitch API)
+        for s in api_tulokset:
+            user_login = s['user_login'].lower()
+            img = s['thumbnail_url'].replace('{width}x{height}', '1280x720')
+            loytyneet_livenä[f"api-{user_login}"] = (s['title'], s['game_name'], f"https://twitch.tv/{user_login}", img, s['user_name'])
+
+        # Viestien hallinta
+        for key, info in loytyneet_livenä.items():
+            if key not in active_streams:
+                emb = discord.Embed(title=info[0], url=info[2], color=discord.Color.purple())
+                emb.set_author(name=f"{info[4]} on livenä!")
+                emb.add_field(name="Peli", value=info[1])
+                emb.set_image(url=info[3])
+                msg = await channel.send(content=f"{ping_role.mention if ping_role else ''} {info[4]} aloitti!", embed=emb)
+                active_streams[key] = msg.id
+
+        # Siivous
+        for key in list(active_streams.keys()):
+            if key not in loytyneet_livenä:
+                try:
+                    m_id = active_streams.pop(key)
+                    old_msg = await channel.fetch_message(m_id)
+                    await old_msg.delete()
+                except: pass
 
 @bot.event
 async def on_ready():
-    print(f"✅ Botti {bot.user.name} on päällä!")
-    tarkistus_looppi.start()
+    print(f"✅ Botti {bot.user} valmis.")
+    if not stream_check_loop.is_running(): stream_check_loop.start()
 
-# Käynnistys
-threading.Thread(target=run_flask).start()
-bot.run(DISCORD_TOKEN)
+if __name__ == "__main__":
+    port = int(os.getenv("PORT", 8080))
+    threading.Thread(target=lambda: app.run(host='0.0.0.0', port=port), daemon=True).start()
+    bot.run(DISCORD_TOKEN)

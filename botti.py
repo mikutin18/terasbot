@@ -22,7 +22,7 @@ active_streams = {}
 # Flask-palvelin pitämään botti käynnissä
 app = Flask(__name__)
 @app.route('/')
-def home(): return "Striimivahti automaattisella siivouksella on päällä!"
+def home(): return "Striimivahti thumbnail-tuella on päällä!"
 
 def run_flask():
     app.run(host='0.0.0.0', port=int(os.getenv("PORT", 8080)))
@@ -57,12 +57,29 @@ async def stream_check_loop():
                 )
                 embed.set_author(name=f"{member.display_name} on nyt livenä!", icon_url=member.display_avatar.url)
                 embed.add_field(name="Peli", value=stream_activity.game or "Ei määritelty", inline=True)
+                
+                # --- THUMBNAIL LOGIIKKA ALKAA ---
+                # Yritetään hakea striimin kuva (thumbnail)
+                if stream_activity.assets:
+                    large_image = stream_activity.assets.get('large_image')
+                    if large_image:
+                        # Jos kuva tulee Twitchistä, se on muodossa 'twitch:käyttäjänimi'
+                        if large_image.startswith("twitch:"):
+                            twitch_user = large_image.replace("twitch:", "")
+                            # Muunnetaan Twitch-tunnus toimivaksi kuvalinkiksi
+                            thumb_url = f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{twitch_user}-1280x720.jpg"
+                            embed.set_image(url=thumb_url)
+                        else:
+                            # Muut alustat (esim. YouTube)
+                            embed.set_image(url=large_image)
+                # --- THUMBNAIL LOGIIKKA LOPPUU ---
+
                 embed.set_footer(text="Ilmoitus poistetaan automaattisesti striimin päätyttyä.")
                 
                 try:
                     sent_msg = await channel.send(content=f"{role.mention} – {member.mention} aloitti striimin!", embed=embed)
                     active_streams[user_key] = sent_msg.id
-                    print(f"✅ Ilmoitus lähetetty: {member.display_name}")
+                    print(f"✅ Ilmoitus lähetetty kuvalla: {member.display_name}")
                 except Exception as e:
                     print(f"❌ Virhe viestin lähetyksessä: {e}")
 
@@ -92,4 +109,3 @@ async def on_ready():
 if __name__ == "__main__":
     threading.Thread(target=run_flask, daemon=True).start()
     bot.run(DISCORD_TOKEN)
-

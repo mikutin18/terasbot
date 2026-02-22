@@ -6,8 +6,9 @@ import threading
 
 # --- ASETUKSET ---
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
-TARGET_ROLE_NAME = "jäsen"
-TARGET_CHANNEL_NAME = "livessä"
+TARGET_ROLE_NAME = "Striimaajat"  # Rooli, jota botti vahtii
+PING_ROLE_NAME = "jäsen"         # Rooli, jota botti pingaa ilmoituksessa
+TARGET_CHANNEL_NAME = "livessä"   # Kanava, jonne ilmoitukset lähetetään
 
 # Botin alustus - Muista kytkeä Developer Portalista: Presence ja Members Intent!
 intents = discord.Intents.default()
@@ -19,10 +20,10 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 # Sanakirja, joka muistaa lähetyt viestit: { "user_id": viesti_id }
 active_streams = {}
 
-# Flask-palvelin pitämään botti käynnissä
+# Flask-palvelin pitämään botti käynnissä (Render/Uptime-keepalive)
 app = Flask(__name__)
 @app.route('/')
-def home(): return "Striimivahti thumbnail-tuella on päällä!"
+def home(): return "Striimivahti thumbnail-tuella ja jäsen-pingillä on päällä!"
 
 def run_flask():
     app.run(host='0.0.0.0', port=int(os.getenv("PORT", 8080)))
@@ -32,14 +33,16 @@ def run_flask():
 @tasks.loop(seconds=30)
 async def stream_check_loop():
     for guild in bot.guilds:
-        role = discord.utils.get(guild.roles, name=TARGET_ROLE_NAME)
+        # Haetaan tarvittavat roolit ja kanava
+        watch_role = discord.utils.get(guild.roles, name=TARGET_ROLE_NAME)
+        ping_role = discord.utils.get(guild.roles, name=PING_ROLE_NAME)
         channel = discord.utils.get(guild.text_channels, name=TARGET_CHANNEL_NAME)
 
-        if not role or not channel:
+        if not watch_role or not channel:
             continue
 
-        # Käydään läpi kaikki, joilla on rooli
-        for member in role.members:
+        # Käydään läpi kaikki, joilla on seurattava rooli (Striimaajat)
+        for member in watch_role.members:
             stream_activity = None
             for activity in member.activities:
                 if isinstance(activity, discord.Streaming):
@@ -58,28 +61,26 @@ async def stream_check_loop():
                 embed.set_author(name=f"{member.display_name} on nyt livenä!", icon_url=member.display_avatar.url)
                 embed.add_field(name="Peli", value=stream_activity.game or "Ei määritelty", inline=True)
                 
-                # --- THUMBNAIL LOGIIKKA ALKAA ---
-                # Yritetään hakea striimin kuva (thumbnail)
+                # --- THUMBNAIL LOGIIKKA ---
                 if stream_activity.assets:
                     large_image = stream_activity.assets.get('large_image')
                     if large_image:
-                        # Jos kuva tulee Twitchistä, se on muodossa 'twitch:käyttäjänimi'
                         if large_image.startswith("twitch:"):
                             twitch_user = large_image.replace("twitch:", "")
-                            # Muunnetaan Twitch-tunnus toimivaksi kuvalinkiksi
                             thumb_url = f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{twitch_user}-1280x720.jpg"
                             embed.set_image(url=thumb_url)
                         else:
-                            # Muut alustat (esim. YouTube)
                             embed.set_image(url=large_image)
-                # --- THUMBNAIL LOGIIKKA LOPPUU ---
 
                 embed.set_footer(text="Ilmoitus poistetaan automaattisesti striimin päätyttyä.")
                 
                 try:
-                    sent_msg = await channel.send(content=f"{role.mention} – {member.mention} aloitti striimin!", embed=embed)
+                    # Määritetään pingattava sisältö
+                    content_ping = ping_role.mention if ping_role else "@everyone"
+                    
+                    sent_msg = await channel.send(content=f"{content_ping} – {member.mention} aloitti striimin!", embed=embed)
                     active_streams[user_key] = sent_msg.id
-                    print(f"✅ Ilmoitus lähetetty kuvalla: {member.display_name}")
+                    print(f"✅ Ilmoitus lähetetty: {member.display_name} (Ping: {PING_ROLE_NAME})")
                 except Exception as e:
                     print(f"❌ Virhe viestin lähetyksessä: {e}")
 
@@ -89,9 +90,12 @@ async def stream_check_loop():
                     msg_id = active_streams.pop(user_key)
                     old_msg = await channel.fetch_message(msg_id)
                     await old_msg.delete()
-                    print(f"🧹 Ilmoitus poistettu: {member.display_name} lopetti striimin.")
+                    print(f"🧹 Ilmoitus poistettu: {member.display_name} lopetti.")
                 except Exception as e:
-                    print(f"❌ Virhe viestin poistossa (ehkä poistettu jo käsin): {e}")
+                    # Viesti saattaa olla jo poistettu manuaalisesti
+                    if user_key in active_streams: 
+                        active_streams.pop(user_key, None)
+                    print(f"ℹ️ Viestiä ei voitu poistaa (ehkä jo poistettu): {e}")
 
 # --- TAPAHTUMAT ---
 
@@ -100,6 +104,7 @@ async def on_ready():
     print(f"---")
     print(f"✅ Botti: {bot.user.name}")
     print(f"⚙️ Seurataan roolia: {TARGET_ROLE_NAME}")
+    print(f"⚙️ Pingataan roolia: {PING_ROLE_NAME}")
     print(f"⚙️ Kanava: {TARGET_CHANNEL_NAME}")
     print(f"---")
     if not stream_check_loop.is_running():

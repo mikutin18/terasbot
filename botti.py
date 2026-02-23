@@ -1,5 +1,6 @@
 import discord
 from discord.ext import commands, tasks
+from discord import app_commands
 import aiohttp
 import os
 import asyncio
@@ -11,7 +12,7 @@ TWITCH_ID = os.getenv("TWITCH_ID")
 TWITCH_SECRET = os.getenv("TWITCH_SECRET")
 MONGO_URL = os.getenv("MONGO_URL")
 
-TARGET_ROLE_NAME = "Striimaajat" # Tämä rooli pitää olla niillä, keitä seurataan Discordissa
+TARGET_ROLE_NAME = "Striimaajat"
 
 # Botin alustus
 intents = discord.Intents.default()
@@ -27,7 +28,7 @@ config_col = db["server_config"]
 twitch_col = db["twitch_channels"]
 kick_col = db["kick_channels"]
 
-active_streams = {} # Tallentaa lähetettyjen viestien ID:t
+active_streams = {}
 bot.session = None
 
 # --- APUFUNKTIOT ---
@@ -63,78 +64,77 @@ async def tarkista_kick_api(nimi):
     except: pass
     return {"live": False}
 
-# --- KOMENNOT ---
-@bot.command()
-async def ohje(ctx):
-    embed = discord.Embed(title="TeräsBot v2.2 – Ohjeet", color=0x2ecc71)
-    
+# --- SLASH-KOMENNOT ---
+
+@bot.tree.command(name="ohje", description="Näyttää TeräsBotin ohjeet ja asetukset.")
+async def ohje(interaction: discord.Interaction):
+    embed = discord.Embed(title="TeräsBot v3.0 – Slash Ohjeet", color=0x2ecc71)
     asetukset_teksti = (
         "⚙️ **ASETUKSET (Admin)**\n"
-        "`!aseta_kanava #kanava` - Minne ilmoitukset menevät\n"
-        "`!aseta_rooli @rooli` - Ketä pingataan (esim. @jäsen)\n"
-        "`!aseta_liverooli @rooli` - Rooli, joka annetaan liven ajaksi.\n"
-        "> ⚠️ **TÄRKEÄÄ:** Jotta liverooli toimii, TeräsBotin oman roolin täytyy olla palvelimen asetuksissa ylempänä kuin annettava rooli!\n\n"
+        "`/aseta_kanava #kanava` - Minne ilmoitukset menevät\n"
+        "`/aseta_rooli @rooli` - Ketä pingataan (esim. @jäsen)\n"
+        "`/aseta_liverooli @rooli` - Rooli, joka annetaan liven ajaksi.\n"
+        "> ⚠️ **TÄRKEÄÄ:** TeräsBotin oman roolin täytyy olla palvelimen asetuksissa ylempänä kuin annettava rooli!\n\n"
     )
-    
     embed.description = asetukset_teksti
-    embed.add_field(name="💜 Twitch", value="`!twitch_lisaa [nimi]`\n`!twitch_poista [nimi]`", inline=True)
-    embed.add_field(name="💚 Kick", value="`!kick_lisaa [nimi]`\n`!kick_poista [nimi]`", inline=True)
-    embed.add_field(name="📋 Yleiset", value="`!lista` - Näytä kaikki seurattavat", inline=False)
+    embed.add_field(name="💜 Twitch", value="`/twitch_lisaa [nimi]`\n`/twitch_poista [nimi]`", inline=True)
+    embed.add_field(name="💚 Kick", value="`/kick_lisaa [nimi]`\n`/kick_poista [nimi]`", inline=True)
+    embed.add_field(name="📋 Yleiset", value="`/lista` - Näytä kaikki seurattavat", inline=False)
     
-    embed.set_footer(text="TeräsBot - Automaattinen striimivahti")
-    await ctx.send(embed=embed)
+    # Lähetetään vastaus. 'ephemeral=True' tarkoittaa, että vain komennon laittaja näkee viestin (halutessasi voit ottaa pois).
+    await interaction.response.send_message(embed=embed)
 
-@bot.command()
-@commands.has_permissions(administrator=True)
-async def aseta_kanava(ctx, kanava: discord.TextChannel):
-    await config_col.update_one({"guild_id": ctx.guild.id}, {"$set": {"channel": kanava.name}}, upsert=True)
-    await ctx.send(f"✅ Ilmoituskanavaksi asetettu: {kanava.mention}")
+@bot.tree.command(name="aseta_kanava", description="Aseta ilmoituskanava striimeille (Vain Admin).")
+@app_commands.default_permissions(administrator=True)
+async def aseta_kanava(interaction: discord.Interaction, kanava: discord.TextChannel):
+    await config_col.update_one({"guild_id": interaction.guild_id}, {"$set": {"channel": kanava.name}}, upsert=True)
+    await interaction.response.send_message(f"✅ Ilmoituskanavaksi asetettu: {kanava.mention}", ephemeral=True)
 
-@bot.command()
-@commands.has_permissions(administrator=True)
-async def aseta_rooli(ctx, rooli: discord.Role):
-    await config_col.update_one({"guild_id": ctx.guild.id}, {"$set": {"ping_role": rooli.name}}, upsert=True)
-    await ctx.send(f"✅ Pingattavaksi rooliksi asetettu: **{rooli.name}**")
+@bot.tree.command(name="aseta_rooli", description="Aseta pingattava rooli uuden liven alkaessa (Vain Admin).")
+@app_commands.default_permissions(administrator=True)
+async def aseta_rooli(interaction: discord.Interaction, rooli: discord.Role):
+    await config_col.update_one({"guild_id": interaction.guild_id}, {"$set": {"ping_role": rooli.name}}, upsert=True)
+    await interaction.response.send_message(f"✅ Pingattavaksi rooliksi asetettu: **{rooli.name}**", ephemeral=True)
 
-@bot.command()
-@commands.has_permissions(administrator=True)
-async def aseta_liverooli(ctx, rooli: discord.Role):
-    await config_col.update_one({"guild_id": ctx.guild.id}, {"$set": {"live_role": rooli.name}}, upsert=True)
-    await ctx.send(f"✅ Livenä-rooliksi (annetaan striimin ajaksi) asetettu: **{rooli.name}**\n*(Huom: Varmista, että TeräsBotin oma rooli on asetuksissa tämän roolin yläpuolella!)*")
+@bot.tree.command(name="aseta_liverooli", description="Aseta rooli, joka annetaan jäsenelle liven ajaksi (Vain Admin).")
+@app_commands.default_permissions(administrator=True)
+async def aseta_liverooli(interaction: discord.Interaction, rooli: discord.Role):
+    await config_col.update_one({"guild_id": interaction.guild_id}, {"$set": {"live_role": rooli.name}}, upsert=True)
+    await interaction.response.send_message(f"✅ Livenä-rooliksi asetettu: **{rooli.name}**\n*(Huom: TeräsBotin roolin pitää olla tämän yläpuolella!)*", ephemeral=True)
 
-@bot.command()
-@commands.has_permissions(administrator=True)
-async def twitch_lisaa(ctx, nimi: str):
+@bot.tree.command(name="twitch_lisaa", description="Lisää Twitch-kanava seurantaan (Vain Admin).")
+@app_commands.default_permissions(administrator=True)
+async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
     await twitch_col.update_one({"nimi": nimi.lower()}, {"$set": {"nimi": nimi.lower()}}, upsert=True)
-    await ctx.send(f"💜 Twitch-kanava **{nimi}** lisätty seurantaan!")
+    await interaction.response.send_message(f"💜 Twitch-kanava **{nimi}** lisätty seurantaan!")
 
-@bot.command()
-@commands.has_permissions(administrator=True)
-async def twitch_poista(ctx, nimi: str):
+@bot.tree.command(name="twitch_poista", description="Poista Twitch-kanava seurannasta (Vain Admin).")
+@app_commands.default_permissions(administrator=True)
+async def twitch_poista(interaction: discord.Interaction, nimi: str):
     await twitch_col.delete_one({"nimi": nimi.lower()})
-    await ctx.send(f"🗑️ Twitch-kanava **{nimi}** poistettu.")
+    await interaction.response.send_message(f"🗑️ Twitch-kanava **{nimi}** poistettu.")
 
-@bot.command()
-@commands.has_permissions(administrator=True)
-async def kick_lisaa(ctx, nimi: str):
+@bot.tree.command(name="kick_lisaa", description="Lisää Kick-kanava seurantaan (Vain Admin).")
+@app_commands.default_permissions(administrator=True)
+async def kick_lisaa(interaction: discord.Interaction, nimi: str):
     await kick_col.update_one({"nimi": nimi.lower()}, {"$set": {"nimi": nimi.lower()}}, upsert=True)
-    await ctx.send(f"💚 Kick-kanava **{nimi}** lisätty seurantaan!")
+    await interaction.response.send_message(f"💚 Kick-kanava **{nimi}** lisätty seurantaan!")
 
-@bot.command()
-@commands.has_permissions(administrator=True)
-async def kick_poista(ctx, nimi: str):
+@bot.tree.command(name="kick_poista", description="Poista Kick-kanava seurannasta (Vain Admin).")
+@app_commands.default_permissions(administrator=True)
+async def kick_poista(interaction: discord.Interaction, nimi: str):
     await kick_col.delete_one({"nimi": nimi.lower()})
-    await ctx.send(f"🗑️ Kick-kanava **{nimi}** poistettu.")
+    await interaction.response.send_message(f"🗑️ Kick-kanava **{nimi}** poistettu.")
 
-@bot.command()
-async def lista(ctx):
+@bot.tree.command(name="lista", description="Näytä kaikki seurattavat Twitch- ja Kick-kanavat.")
+async def lista(interaction: discord.Interaction):
     t_nimet = [doc["nimi"] async for doc in twitch_col.find({})]
     k_nimet = [doc["nimi"] async for doc in kick_col.find({})]
     emb = discord.Embed(title="Seurattavat kanavat", color=0x2ecc71)
     if t_nimet: emb.add_field(name="💜 Twitch", value="\n".join(t_nimet), inline=True)
     if k_nimet: emb.add_field(name="💚 Kick", value="\n".join(k_nimet), inline=True)
     if not t_nimet and not k_nimet: emb.description = "Ei seurattavia kanavia."
-    await ctx.send(embed=emb)
+    await interaction.response.send_message(embed=emb)
 
 # --- PÄÄLOOPPI ---
 @tasks.loop(seconds=60)
@@ -147,7 +147,6 @@ async def main_loop():
     
     loytyneet = {}
 
-    # 1. Twitch API haku
     if t_token and t_nimet:
         url = "https://api.twitch.tv/helix/streams?" + "&".join([f"user_login={n}" for n in t_nimet])
         headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {t_token}"}
@@ -159,13 +158,11 @@ async def main_loop():
                     loytyneet[f"twitch-{s['user_login']}"] = (s['title'], s['game_name'], f"https://twitch.tv/{s['user_login']}", img, s['user_name'], 0x9146FF)
         except: pass
 
-    # 2. Kick API haku
     for knimi in k_nimet:
         res = await tarkista_kick_api(knimi)
         if res["live"]:
             loytyneet[f"kick-{knimi}"] = (res["title"], res["game"], res["url"], res["img"], res["user"], 0x53fc18)
 
-    # 3. Discord Activity & Roolien hallinta
     for guild in bot.guilds:
         conf = await hae_config(guild.id)
         chan = discord.utils.get(guild.text_channels, name=conf.get("channel"))
@@ -187,7 +184,6 @@ async def main_loop():
                                 img = f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{user}-1280x720.jpg"
                         loytyneet[f"discord-{m.id}"] = (act.name, act.game, act.url, img, m.display_name, 0x9146FF)
                 
-                # Dynaaminen roolin antaminen / poistaminen
                 if live_role:
                     try:
                         if is_streaming and live_role not in m.roles:
@@ -195,9 +191,8 @@ async def main_loop():
                         elif not is_streaming and live_role in m.roles:
                             await m.remove_roles(live_role)
                     except Exception as e:
-                        print(f"⚠️ Roolivirhe: {e}")
+                        pass
 
-        # Viestien lähetys tälle palvelimelle
         for key, info in loytyneet.items():
             if key not in active_streams and chan:
                 emb = discord.Embed(title=info[0], url=info[2], color=info[5])
@@ -211,7 +206,6 @@ async def main_loop():
                     active_streams[key] = msg.id
                 except: pass
 
-    # 4. Siivous: Poistetaan ilmoitus kun live päättyy
     for key in list(active_streams.keys()):
         if key not in loytyneet:
             try:
@@ -228,7 +222,14 @@ async def main_loop():
 @bot.event
 async def on_ready():
     if not bot.session: bot.session = aiohttp.ClientSession()
-    print(f"✅ {bot.user} linjoilla - Versio 2.2 (Ohjeet päivitetty)")
+    
+    # Synkronoidaan slash-komennot Discordiin
+    try:
+        synced = await bot.tree.sync()
+        print(f"✅ {bot.user} linjoilla! Synkronoitu {len(synced)} Slash-komentoa.")
+    except Exception as e:
+        print(f"⚠️ Virhe komentojen synkronoinnissa: {e}")
+        
     if not main_loop.is_running(): main_loop.start()
 
 bot.run(DISCORD_TOKEN)

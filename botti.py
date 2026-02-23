@@ -171,13 +171,22 @@ async def on_ready():
     if not bot.session:
         bot.session = aiohttp.ClientSession()
     print(f"✅ TeräsBot v2 linjoilla: {bot.user}")
+    
+    # Pieni viive varmuuden vuoksi
+    await asyncio.sleep(5)
+    
     if not stream_check_loop.is_running():
         stream_check_loop.start()
 
 if __name__ == "__main__":
+    # 1. Määritetään portti
     port = int(os.getenv("PORT", 8080))
-    threading.Thread(target=lambda: app.run(host='0.0.0.0', port=port), daemon=True).start()
     
+    # 2. Käynnistetään Flask heti pääsäikeessä tai varmistetaan sen vaste
+    # Railway vaatii, että tämä on pystyssä välittömästi.
+    threading.Thread(target=lambda: app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False), daemon=True).start()
+    
+    # 3. Käynnistetään botti
     try:
         bot.run(DISCORD_TOKEN)
     except Exception as e:

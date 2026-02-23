@@ -20,12 +20,12 @@ intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 intents.presences = True
-bot = commands.Bot(command_prefix="!", intents=intents)
+bot = commands.Bot(command_prefix="!", intents=intents, help_command=None) # Poistetaan oletus-help
 
 # Globaali sessio API-kutsuille
 bot.session = None
 
-# Tietokannan alustus virheenkäsittelyllä
+# Tietokannan alustus
 try:
     db_client = AsyncIOMotorClient(MONGO_URL, serverSelectionTimeoutMS=5000)
     db = db_client["terasbot_db"]
@@ -87,6 +87,26 @@ async def tarkista_twitch_api(nimet, token):
 # --- KOMENNOT ---
 
 @bot.command()
+async def ohje(ctx):
+    embed = discord.Embed(title="TeräsBot v2 - Ohjeet", color=0x00ff00)
+    embed.add_field(name="!lisaa [nimi]", value="Lisää Twitch-käyttäjän seurantaan (Vain Admin).", inline=False)
+    embed.add_field(name="!poista [nimi]", value="Poistaa käyttäjän seurannasta (Vain Admin).", inline=False)
+    embed.add_field(name="!lista", value="Näyttää kaikki manuaalisesti seurattavat striimaajat.", inline=False)
+    embed.add_field(name="Automaatio", value=f"Botti seuraa myös kaikkia, joilla on **{TARGET_ROLE_NAME}**-rooli ja Streaming-tila päällä.", inline=False)
+    await ctx.send(embed=embed)
+
+@bot.command()
+async def lista(ctx):
+    nimet = await hae_manuaaliset_db()
+    if not nimet:
+        await ctx.send("Tietokannassa ei ole vielä yhtään seurattavaa striimaajaa.")
+        return
+    
+    lista_str = "\n".join([f"• {n.capitalize()}" for n in nimet])
+    embed = discord.Embed(title="Seurattavat Twitch-striimaajat", description=lista_str, color=0x9146FF)
+    await ctx.send(embed=embed)
+
+@bot.command()
 @commands.has_permissions(administrator=True)
 async def lisaa(ctx, nimi: str):
     await lisaa_manuaalinen_db(nimi)
@@ -116,7 +136,7 @@ async def stream_check_loop():
 
         loytyneet_livenä = {}
 
-        # 1. Tarkista roolilaiset
+        # 1. Tarkista roolilaiset (Discord Activity)
         if watch_role:
             for m in watch_role.members:
                 for act in m.activities:
@@ -129,7 +149,7 @@ async def stream_check_loop():
                                 img = f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{user}-1280x720.jpg"
                         loytyneet_livenä[f"discord-{m.id}"] = (act.name, act.game, act.url, img, m.display_name)
 
-        # 2. Tarkista manuaaliset
+        # 2. Tarkista manuaaliset (Twitch API)
         for s in api_tulokset:
             user_login = s['user_login'].lower()
             img = s['thumbnail_url'].replace('{width}x{height}', '1280x720')

@@ -27,7 +27,7 @@ bot = commands.Bot(command_prefix="!", intents=intents)
 # Globaali sessio API-kutsuille
 bot.session = None
 
-# Tietokannan alustus
+# Tietokannan alustus virheenkäsittelyllä
 try:
     db_client = AsyncIOMotorClient(MONGO_URL, serverSelectionTimeoutMS=5000)
     db = db_client["terasbot_db"]
@@ -86,10 +86,10 @@ async def tarkista_twitch_api(nimet, token):
         print(f"⚠️ Twitch API virhe: {e}")
         return []
 
-# Flask-palvelin Railwaylle
+# Flask-palvelin (Railway Health Check)
 app = Flask(__name__)
 @app.route('/')
-def home(): return "TeräsBot v2: Online", 200
+def home(): return "TeräsBot v2: System Online", 200
 
 # --- KOMENNOT ---
 
@@ -142,8 +142,7 @@ async def stream_check_loop():
             img = s['thumbnail_url'].replace('{width}x{height}', '1280x720')
             loytyneet_livenä[f"api-{user_login}"] = (s['title'], s['game_name'], f"https://twitch.tv/{user_login}", img, s['user_name'])
 
-        # --- KORJATTU SISENNYS TÄSTÄ ALASPÄIN ---
-        # Viestien hallinta
+        # Viestien hallinta (Korjattu sisennys)
         for key, info in loytyneet_livenä.items():
             if key not in active_streams:
                 emb = discord.Embed(title=info[0], url=info[2], color=0x9146FF)
@@ -155,7 +154,8 @@ async def stream_check_loop():
                     content = f"{ping_role.mention} " if ping_role else ""
                     msg = await channel.send(content=f"{content}**{info[4]}** aloitti striimin!", embed=emb)
                     active_streams[key] = msg.id
-                except: pass
+                except Exception as e:
+                    print(f"⚠️ Viestin lähetysvirhe: {e}")
 
         # Siivous
         for key in list(active_streams.keys()):
@@ -164,30 +164,25 @@ async def stream_check_loop():
                     m_id = active_streams.pop(key)
                     old_msg = await channel.fetch_message(m_id)
                     await old_msg.delete()
-                except: pass
+                except:
+                    pass
 
 @bot.event
 async def on_ready():
     if not bot.session:
         bot.session = aiohttp.ClientSession()
-    print(f"✅ TeräsBot v2 linjoilla: {bot.user}")
-    
-    # Pieni viive varmuuden vuoksi
-    await asyncio.sleep(5)
-    
+    print(f"✅ Botti {bot.user} linjoilla.")
     if not stream_check_loop.is_running():
         stream_check_loop.start()
 
 if __name__ == "__main__":
-    # 1. Määritetään portti
+    # Flask käynnistetään heti, jotta Railway Health Check menee läpi
     port = int(os.getenv("PORT", 8080))
+    t = threading.Thread(target=lambda: app.run(host='0.0.0.0', port=port, use_reloader=False))
+    t.daemon = True
+    t.start()
     
-    # 2. Käynnistetään Flask heti pääsäikeessä tai varmistetaan sen vaste
-    # Railway vaatii, että tämä on pystyssä välittömästi.
-    threading.Thread(target=lambda: app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False), daemon=True).start()
-    
-    # 3. Käynnistetään botti
     try:
         bot.run(DISCORD_TOKEN)
     except Exception as e:
-        print(f"🛑 Virhe käynnistyksessä: {e}")
+        print(f"🛑 Kriittinen virhe käynnistyksessä: {e}")

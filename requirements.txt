@@ -1,5 +1,4 @@
 discord.py
 aiohttp
 motor
-flask
 dnspython

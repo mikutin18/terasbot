@@ -2,9 +2,7 @@ import discord
 from discord.ext import commands, tasks
 import aiohttp
 import os
-import threading
 import asyncio
-from flask import Flask
 from motor.motor_asyncio import AsyncIOMotorClient
 
 # --- ASETUKSET ---
@@ -86,11 +84,6 @@ async def tarkista_twitch_api(nimet, token):
         print(f"⚠️ Twitch API virhe: {e}")
         return []
 
-# Flask-palvelin (Railway Health Check)
-app = Flask(__name__)
-@app.route('/')
-def home(): return "TeräsBot v2: System Online", 200
-
 # --- KOMENNOT ---
 
 @bot.command()
@@ -142,7 +135,7 @@ async def stream_check_loop():
             img = s['thumbnail_url'].replace('{width}x{height}', '1280x720')
             loytyneet_livenä[f"api-{user_login}"] = (s['title'], s['game_name'], f"https://twitch.tv/{user_login}", img, s['user_name'])
 
-        # Viestien hallinta (Korjattu sisennys)
+        # Viestien hallinta
         for key, info in loytyneet_livenä.items():
             if key not in active_streams:
                 emb = discord.Embed(title=info[0], url=info[2], color=0x9146FF)
@@ -154,8 +147,7 @@ async def stream_check_loop():
                     content = f"{ping_role.mention} " if ping_role else ""
                     msg = await channel.send(content=f"{content}**{info[4]}** aloitti striimin!", embed=emb)
                     active_streams[key] = msg.id
-                except Exception as e:
-                    print(f"⚠️ Viestin lähetysvirhe: {e}")
+                except: pass
 
         # Siivous
         for key in list(active_streams.keys()):
@@ -164,25 +156,18 @@ async def stream_check_loop():
                     m_id = active_streams.pop(key)
                     old_msg = await channel.fetch_message(m_id)
                     await old_msg.delete()
-                except:
-                    pass
+                except: pass
 
 @bot.event
 async def on_ready():
     if not bot.session:
         bot.session = aiohttp.ClientSession()
-    print(f"✅ Botti {bot.user} linjoilla.")
+    print(f"✅ TeräsBot v2 linjoilla: {bot.user}")
     if not stream_check_loop.is_running():
         stream_check_loop.start()
 
 if __name__ == "__main__":
-    # Flask käynnistetään heti, jotta Railway Health Check menee läpi
-    port = int(os.getenv("PORT", 8080))
-    t = threading.Thread(target=lambda: app.run(host='0.0.0.0', port=port, use_reloader=False))
-    t.daemon = True
-    t.start()
-    
     try:
         bot.run(DISCORD_TOKEN)
     except Exception as e:
-        print(f"🛑 Kriittinen virhe käynnistyksessä: {e}")
+        print(f"🛑 Virhe käynnistyksessä: {e}")

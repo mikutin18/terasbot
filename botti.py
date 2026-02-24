@@ -55,7 +55,6 @@ class TerasBot(commands.Bot):
         # --- WEB API (Dashboard) ---
         app = web.Application()
 
-        # CORS Middleware korjattu (AttributeError korjaus)
         @web.middleware
         async def cors_middleware(request, handler):
             if request.method == "OPTIONS":
@@ -87,6 +86,76 @@ class TerasBot(commands.Bot):
         site = web.TCPSite(runner, '0.0.0.0', port)
         await site.start()
         print(f"🌐 Web API kuuntelee portissa {port}!")
+
+    # --- DISCORD KOMENNOT ---
+
+    @commands.command(name="ohje")
+    async def ohje(self, ctx):
+        embed = discord.Embed(title="TeräsBot - Ohjeet", color=0x3498db)
+        embed.add_field(name="⚙️ ASETUKSET (Admin)", value="`!aseta_kanava #kanava` - Minne ilmoitukset menevät\n`!aseta_rooli @rooli` - Ketä pingataan", inline=False)
+        embed.add_field(name="💜 Twitch (Raja 75)", value="`!twitch_lisaa [nimi]`\n`!poista [nimi]`", inline=False)
+        embed.add_field(name="💚 Kick (Raja 75)", value="`!kick_lisaa [nimi]`\n`!poista [nimi]`", inline=False)
+        embed.add_field(name="📋 Yleiset", value="`!lista` - Näytä seurattavat", inline=False)
+        await ctx.send(embed=embed)
+
+    @commands.command(name="aseta_kanava")
+    @commands.has_permissions(administrator=True)
+    async def aseta_kanava(self, ctx, channel: discord.TextChannel):
+        await self.config_col.update_one(
+            {"guild_id": ctx.guild.id},
+            {"$set": {"channel_id": channel.id}},
+            upsert=True
+        )
+        await ctx.send(f"✅ Ilmoituskanavaksi asetettu: {channel.mention}")
+
+    @commands.command(name="twitch_lisaa")
+    async def twitch_lisaa(self, ctx, nimi: str):
+        count = await self.twitch_col.count_documents({"guild_id": ctx.guild.id})
+        if count >= MAX_CHANNELS:
+            return await ctx.send(f"❌ Maksimimäärä ({MAX_CHANNELS}) kanavia saavutettu.")
+        
+        await self.twitch_col.update_one(
+            {"guild_id": ctx.guild.id, "nimi": nimi.lower()},
+            {"$set": {"nimi": nimi.lower(), "guild_id": ctx.guild.id}},
+            upsert=True
+        )
+        await ctx.send(f"✅ Lisätty Twitch-kanava **{nimi}** seurantaan!")
+
+    @commands.command(name="kick_lisaa")
+    async def kick_lisaa(self, ctx, nimi: str):
+        count = await self.kick_col.count_documents({"guild_id": ctx.guild.id})
+        if count >= MAX_CHANNELS:
+            return await ctx.send(f"❌ Maksimimäärä ({MAX_CHANNELS}) kanavia saavutettu.")
+
+        await self.kick_col.update_one(
+            {"guild_id": ctx.guild.id, "nimi": nimi.lower()},
+            {"$set": {"nimi": nimi.lower(), "guild_id": ctx.guild.id}},
+            upsert=True
+        )
+        await ctx.send(f"✅ Lisätty Kick-kanava **{nimi}** seurantaan!")
+
+    @commands.command(name="lista")
+    async def lista(self, ctx):
+        t_docs = await self.twitch_col.find({"guild_id": ctx.guild.id}).to_list(length=100)
+        k_docs = await self.kick_col.find({"guild_id": ctx.guild.id}).to_list(length=100)
+        
+        t_nimet = ", ".join([d["nimi"] for d in t_docs]) or "Ei Twitch-kanavia"
+        k_nimet = ", ".join([d["nimi"] for d in k_docs]) or "Ei Kick-kanavia"
+        
+        await ctx.send(f"**Seurattavat Twitch:** {t_nimet}\n**Seurattavat Kick:** {k_nimet}")
+
+    @commands.command(name="poista")
+    async def poista(self, ctx, nimi: str):
+        nimi = nimi.lower()
+        res1 = await self.twitch_col.delete_one({"guild_id": ctx.guild.id, "nimi": nimi})
+        res2 = await self.kick_col.delete_one({"guild_id": ctx.guild.id, "nimi": nimi})
+        
+        if res1.deleted_count > 0 or res2.deleted_count > 0:
+            await ctx.send(f"🗑️ Poistettu **{nimi}** seurannasta.")
+        else:
+            await ctx.send(f"❓ Kanavaa **{nimi}** ei löytynyt listalta.")
+
+    # --- WEB API HANDLERIT ---
 
     async def api_etusivu(self, request):
         return web.json_response({"status": "ok"})
@@ -239,20 +308,35 @@ async def main_loop():
 
     for guild in bot.guilds:
         conf = await bot.config_col.find_one({"guild_id": guild.id}) or {}
-        chan = guild.get_channel(conf.get("channel_id"))
+        chan_id = conf.get("channel_id")
+        if not chan_id: continue
+        
+        chan = guild.get_channel(chan_id)
+        if not chan: continue
+
         palvelimen_seurattavat = [f"twitch-{d['nimi']}" for d in kaikki_t_docs if d["guild_id"] == guild.id] + \
                                  [f"kick-{d['nimi']}" for d in kaikki_k_docs if d["guild_id"] == guild.id]
         
         for key in palvelimen_seurattavat:
-            if key in globaalisti_livessa and chan:
-                stream_id = f"{guild.id}-{key}"
+            stream_id = f"{guild.id}-{key}"
+            if key in globaalisti_livessa:
                 if stream_id not in bot.active_streams:
                     info = globaalisti_livessa[key]
                     emb = discord.Embed(title=info["title"], url=info["url"], color=info["color"])
                     emb.set_author(name=f"{info['user']} on livenä!")
                     if info.get("img"): emb.set_image(url=info["img"])
-                    msg = await chan.send(embed=emb)
+                    
+                    # Lisätään ping-rooli jos asetettu
+                    content = ""
+                    if conf.get("ping_role_id"):
+                        content = f"<@&{conf['ping_role_id']}>"
+
+                    msg = await chan.send(content=content, embed=emb)
                     bot.active_streams[stream_id] = msg.id
+            else:
+                # Striimi loppui -> poistetaan seurannasta jotta voi alkaa uudelleen
+                if stream_id in bot.active_streams:
+                    del bot.active_streams[stream_id]
 
 if __name__ == "__main__":
     bot.run(DISCORD_TOKEN)

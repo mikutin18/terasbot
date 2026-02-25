@@ -35,7 +35,7 @@ class TerasBot(commands.Bot):
         self.db_client = None
         self.twitch_token = None
         self.twitch_token_expires = 0
-        self.active_streams = {}
+        self.active_streams = {} # Älykäs seuranta muistissa
 
     async def setup_hook(self):
         self.session = aiohttp.ClientSession()
@@ -47,10 +47,10 @@ class TerasBot(commands.Bot):
         self.kick_col = db["kick_channels"]
         
         await self.tree.sync()
-        self.main_loop.start()
+        self.main_loop.start() # Reaaliaikainen seuranta 60s välein
         print(f"✅ TeräsBot on valmis ja slash-komennot synkronoitu.")
 
-        # --- WEB API ---
+        # --- WEB API (Dashboard-yhteys) ---
         app = web.Application()
         app.add_routes([
             web.get('/', self.api_etusivu),
@@ -147,7 +147,7 @@ class TerasBot(commands.Bot):
                 elif stream_id in self.active_streams:
                     try:
                         vanha_viesti = await chan.fetch_message(self.active_streams[stream_id])
-                        await vanha_viesti.delete()
+                        await vanha_viesti.delete() # Automaattinen siivous
                     except: pass
                     del self.active_streams[stream_id]
 
@@ -158,29 +158,29 @@ bot = TerasBot()
 @bot.tree.command(name="ohje", description="Näytä kaikki komennot")
 async def ohje(interaction: discord.Interaction):
     embed = discord.Embed(title="TeräsBot - Ohjeet", color=0x3498db)
-    embed.add_field(name="⚙️ ASETUKSET (Admin)", value="`/aseta_kanava` - Valitse ilmoituskanava\n`/aseta_rooli` - Valitse pingattava rooli\n`/rooli_seuranta` - Lisää striimaajat roolista", inline=False)
-    embed.add_field(name="💜 Twitch & 💚 Kick (Raja 75)", value="`/twitch_lisaa` / `/kick_lisaa`\n`/poista` - Poista seurannasta", inline=False)
+    embed.add_field(name="⚙️ ASETUKSET (Admin)", value="`/aseta_kanava` - Ilmoituskanava\n`/aseta_rooli` - Pingattava rooli\n`/rooli_seuranta` - Massalisäys roolista", inline=False)
+    embed.add_field(name="💜 Suoratoisto (Raja 75)", value="`/twitch_lisaa [nimi]`\n`/kick_lisaa [nimi]`\n`/poista [nimi]`", inline=False)
     embed.set_footer(text=f"Yhteiskapasiteetti: {MAX_CHANNELS} kanavaa per palvelin")
     await interaction.response.send_message(embed=embed)
 
-@bot.tree.command(name="aseta_kanava", description="Valitse kanava striimi-ilmoituksille")
+@bot.tree.command(name="aseta_kanava", description="Aseta ilmoituskanava")
 @app_commands.checks.has_permissions(administrator=True)
 async def aseta_kanava(interaction: discord.Interaction, kanava: discord.TextChannel):
-    await interaction.response.defer(ephemeral=True)
+    await interaction.response.defer(ephemeral=True) # Estää aikakatkaisun
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"channel_id": kanava.id}}, upsert=True)
-    await interaction.followup.send(f"✅ Ilmoitukset lähetetään nyt kanavalle: {kanava.mention}")
+    await interaction.followup.send(f"✅ Kanava asetettu: {kanava.mention}")
 
-@bot.tree.command(name="aseta_rooli", description="Valitse rooli jota pingataan ilmoituksessa")
+@bot.tree.command(name="aseta_rooli", description="Aseta ping-rooli")
 @app_commands.checks.has_permissions(administrator=True)
 async def aseta_rooli(interaction: discord.Interaction, rooli: discord.Role):
     await interaction.response.defer(ephemeral=True)
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"ping_role_id": rooli.id}}, upsert=True)
-    await interaction.followup.send(f"✅ Ilmoituksissa pingataan nyt roolia: **{rooli.name}**")
+    await interaction.followup.send(f"✅ Ping-rooli asetettu: {rooli.name}")
 
-@bot.tree.command(name="rooli_seuranta", description="Lisää striimaajat valitusta roolista seurantaan")
+@bot.tree.command(name="rooli_seuranta", description="Lisää striimaajat roolista")
 @app_commands.checks.has_permissions(administrator=True)
 async def rooli_seuranta(interaction: discord.Interaction, rooli: discord.Role):
-    await interaction.response.defer()
+    await interaction.response.defer() # Massahaku vie aikaa
     lisatyt = 0
     for member in rooli.members:
         twitch_nimi = None
@@ -196,9 +196,9 @@ async def rooli_seuranta(interaction: discord.Interaction, rooli: discord.Role):
                     {"$set": {"nimi": twitch_nimi, "guild_id": interaction.guild.id}}, upsert=True)
                 lisatyt += 1
             else: break
-    await interaction.followup.send(f"✅ Rooliseuranta valmis! Lisätty {lisatyt} uutta Twitch-kanavaa.")
+    await interaction.followup.send(f"✅ Rooliseuranta valmis! Lisätty {lisatyt} kanavaa. (Yhteiskapasiteetti: {MAX_CHANNELS})")
 
-@bot.tree.command(name="twitch_lisaa", description="Lisää Twitch-kanava seurantaan")
+@bot.tree.command(name="twitch_lisaa", description="Lisää Twitch-kanava")
 async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
     await interaction.response.defer()
     count = await bot.twitch_col.count_documents({"guild_id": interaction.guild.id})
@@ -206,17 +206,7 @@ async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
         return await interaction.followup.send(f"❌ Raja {MAX_CHANNELS} täynnä!")
     await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()},
         {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
-    await interaction.followup.send(f"✅ Seurataan nyt kanavaa: **{nimi}**")
-
-@bot.tree.command(name="kick_lisaa", description="Lisää Kick-kanava seurantaan")
-async def kick_lisaa(interaction: discord.Interaction, nimi: str):
-    await interaction.response.defer()
-    count = await bot.kick_col.count_documents({"guild_id": interaction.guild.id})
-    if count >= MAX_CHANNELS: 
-        return await interaction.followup.send(f"❌ Raja {MAX_CHANNELS} täynnä!")
-    await bot.kick_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()},
-        {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
-    await interaction.followup.send(f"✅ Seurataan nyt Kick-kanavaa: **{nimi}**")
+    await interaction.followup.send(f"✅ Seurataan: **{nimi}**")
 
 @bot.tree.command(name="poista", description="Poista kanava seurannasta")
 async def poista(interaction: discord.Interaction, nimi: str):

@@ -82,7 +82,6 @@ class TerasBot(commands.Bot):
         uniikit_k_nimet = list(set([d["nimi"] for d in kaikki_k_docs]))
         globaalisti_livessa = {}
 
-        # Twitch-tarkistus
         if t_token and uniikit_t_nimet:
             url = "https://api.twitch.tv/helix/streams?" + "&".join([f"user_login={n}" for n in uniikit_t_nimet])
             headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {t_token}"}
@@ -96,12 +95,10 @@ class TerasBot(commands.Bot):
                             "url": f"https://twitch.tv/{s['user_login']}", "img": img, "color": 0x9146FF
                         }
 
-        # Kick-tarkistus
         for knimi in uniikit_k_nimet:
             res = await tarkista_kick_api(knimi)
             if res["live"]: globaalisti_livessa[f"kick-{knimi.lower()}"] = res
 
-        # Ilmoitusten lähetys
         for guild in self.guilds:
             conf = await self.config_col.find_one({"guild_id": guild.id}) or {}
             chan = guild.get_channel(conf.get("channel_id"))
@@ -133,7 +130,6 @@ class TerasBot(commands.Bot):
                             )
                         except: pass
                 else:
-                    # Striimi loppui: automaattinen poisto
                     ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
                     if ilmoitettu:
                         try:
@@ -156,7 +152,7 @@ async def ohje(interaction: discord.Interaction):
     embed.add_field(name="⚙️ Asetukset (Admin)", value=(
         "`/aseta_kanava #kanava` - Valitse ilmoituskanava.\n"
         "`/aseta_rooli @rooli` - Valitse pingattava rooli.\n"
-        "👉 *Luo kanava #tervetuloa automaattisia tervetuloviestejä varten.*"
+        "`/aseta_tervetuloa #kanava` - Valitse kanava tervetuloviesteille."
     ), inline=False)
     
     embed.add_field(name="➕ Seurannan lisääminen", value=(
@@ -186,6 +182,17 @@ async def aseta_rooli(interaction: discord.Interaction, rooli: discord.Role):
     await interaction.response.defer(ephemeral=True)
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"ping_role_id": rooli.id}}, upsert=True)
     await interaction.followup.send(f"✅ Ping-rooliksi asetettu: {rooli.name}")
+
+@bot.tree.command(name="aseta_tervetuloa", description="Valitse kanava tervetuloviesteille")
+@app_commands.checks.has_permissions(administrator=True)
+async def aseta_tervetuloa(interaction: discord.Interaction, kanava: discord.TextChannel):
+    await interaction.response.defer(ephemeral=True)
+    await bot.config_col.update_one(
+        {"guild_id": interaction.guild.id}, 
+        {"$set": {"welcome_channel_id": kanava.id}}, 
+        upsert=True
+    )
+    await interaction.followup.send(f"✅ Tervetuloviestit ohjattu kanavalle: {kanava.mention}")
 
 @bot.tree.command(name="nollaa", description="TYHJENNÄ KAIKKI palvelimen tiedot")
 @app_commands.checks.has_permissions(administrator=True)
@@ -266,11 +273,20 @@ async def tarkista_kick_api(nimi):
 # --- TERVETULOVIASTIT ---
 @bot.event
 async def on_member_join(member):
-    channel = discord.utils.get(member.guild.text_channels, name="tervetuloa")
-    if channel:
-        embed = discord.Embed(title=f"Tervetuloa {member.name}!", color=0x2ecc71)
-        embed.description = f"Hienoa saada sinut mukaan **{member.guild.name}** -palvelimelle!"
-        embed.set_thumbnail(url=member.avatar.url if member.avatar else member.default_avatar.url)
-        await channel.send(embed=embed)
+    conf = await bot.config_col.find_one({"guild_id": member.guild.id})
+    if conf and conf.get("welcome_channel_id"):
+        channel = member.guild.get_channel(conf["welcome_channel_id"])
+        if channel:
+            embed = discord.Embed(
+                title=f"Tervetuloa {member.name}!", 
+                color=0x2ecc71,
+                description=f"Hienoa saada sinut mukaan **{member.guild.name}** -palvelimelle!"
+            )
+            avatar_url = member.avatar.url if member.avatar else member.default_avatar.url
+            embed.set_thumbnail(url=avatar_url)
+            embed.set_footer(text=f"Jäsen nro: {member.guild.member_count}")
+            try:
+                await channel.send(embed=embed)
+            except: pass
 
 bot.run(DISCORD_TOKEN)

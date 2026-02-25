@@ -20,7 +20,7 @@ TWITCH_SECRET = os.getenv("TWITCH_SECRET")
 MONGO_URL = os.getenv("MONGO_URL")
 PORT = int(os.getenv("PORT", 8080))
 
-# Massiivinen kapasiteetti: 75 kanavaa per palvelin
+# Kapasiteetti: 75 kanavaa per palvelin
 MAX_CHANNELS = 75
 
 class TerasBot(commands.Bot):
@@ -35,7 +35,7 @@ class TerasBot(commands.Bot):
         self.db_client = None
         self.twitch_token = None
         self.twitch_token_expires = 0
-        self.active_streams = {} # Paikallinen seuranta
+        self.active_streams = {} 
 
     async def setup_hook(self):
         self.session = aiohttp.ClientSession()
@@ -45,14 +45,14 @@ class TerasBot(commands.Bot):
         self.config_col = db["server_config"]
         self.twitch_col = db["twitch_channels"]
         self.kick_col = db["kick_channels"]
-        self.sent_alerts_col = db["sent_alerts"] # TUPLASUOJA: Tietokanta lähetetyille viesteille
+        self.sent_alerts_col = db["sent_alerts"] # TUPLASUOJA: Tietokanta ilmoituksille
         
         await self.tree.sync()
         if not self.main_loop.is_running():
             self.main_loop.start()
         print(f"✅ TeräsBot on valmis ja slash-komennot synkronoitu.")
 
-        # --- WEB API (Dashboard-yhteys) ---
+        # --- WEB API ---
         app = web.Application()
         app.add_routes([
             web.get('/', self.api_etusivu),
@@ -137,7 +137,7 @@ class TerasBot(commands.Bot):
                 stream_id = f"{guild.id}-{key}"
                 
                 if key in globaalisti_livessa:
-                    # TUPLASUOJA: Tarkistetaan tietokannasta onko tästä striimistä jo ilmoitettu
+                    # TUPLASUOJA TARKISTUS
                     ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
                     
                     if not ilmoitettu:
@@ -151,7 +151,6 @@ class TerasBot(commands.Bot):
                         
                         try:
                             msg = await chan.send(content=content, embed=emb)
-                            # Tallennetaan viesti tietokantaan, jotta toinen botti ei lähetä tuplaa
                             await self.sent_alerts_col.update_one(
                                 {"stream_key": stream_id},
                                 {"$set": {"msg_id": msg.id, "guild_id": guild.id, "channel_id": chan.id}},
@@ -159,7 +158,7 @@ class TerasBot(commands.Bot):
                             )
                         except: pass
                 else:
-                    # Striimi loppui: poistetaan ilmoitus ja tietokantamerkintä
+                    # Striimi loppui: poisto
                     ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
                     if ilmoitettu:
                         try:
@@ -178,7 +177,8 @@ bot = TerasBot()
 async def ohje(interaction: discord.Interaction):
     embed = discord.Embed(title="TeräsBot - Ohjeet", color=0x3498db)
     embed.add_field(name="⚙️ ASETUKSET (Admin)", value="`/aseta_kanava` - Ilmoituskanava\n`/aseta_rooli` - Pingattava rooli\n`/rooli_seuranta` - Massalisäys roolista", inline=False)
-    embed.add_field(name="💜 Suoratoisto (Raja 75)", value="`/twitch_lisaa [nimi]`\n`/kick_lisaa [nimi]`\n`/poista [nimi]`", inline=False)
+    embed.add_field(name="💜 Suoratoisto (Raja 75)", value="`/twitch_lisaa` / `/kick_lisaa`\n`/poista [nimi]`", inline=False)
+    embed.add_field(name="⚠️ VAARAVYÖHYKE", value="`/nollaa` - Tyhjennä kaikki palvelimen tiedot", inline=False)
     embed.set_footer(text=f"Yhteiskapasiteetti: {MAX_CHANNELS} kanavaa per palvelin")
     await interaction.response.send_message(embed=embed)
 
@@ -196,26 +196,39 @@ async def aseta_rooli(interaction: discord.Interaction, rooli: discord.Role):
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"ping_role_id": rooli.id}}, upsert=True)
     await interaction.followup.send(f"✅ Ping-rooli asetettu: {rooli.name}")
 
+@bot.tree.command(name="nollaa", description="POISTA KAIKKI tiedot ja asetukset tältä palvelimelta")
+@app_commands.checks.has_permissions(administrator=True)
+async def nollaa(interaction: discord.Interaction):
+    await interaction.response.defer(ephemeral=True)
+    gid = interaction.guild.id
+    
+    await bot.config_col.delete_many({"guild_id": gid})
+    await bot.twitch_col.delete_many({"guild_id": gid})
+    await bot.kick_col.delete_many({"guild_id": gid})
+    await bot.sent_alerts_col.delete_many({"guild_id": gid})
+    
+    await interaction.followup.send("⚠️ **Kaikki palvelimen tiedot ja seurattavat on nollattu.**")
+
 @bot.tree.command(name="rooli_seuranta", description="Lisää striimaajat roolista")
 @app_commands.checks.has_permissions(administrator=True)
 async def rooli_seuranta(interaction: discord.Interaction, rooli: discord.Role):
     await interaction.response.defer()
     lisatyt = 0
     for member in rooli.members:
-        twitch_nimi = None
-        for activity in member.activities:
-            if isinstance(activity, discord.Streaming) and activity.platform == "Twitch":
-                if activity.url:
-                    twitch_nimi = activity.url.split("/")[-1].lower()
+        tnimi = None
+        for act in member.activities:
+            if isinstance(act, discord.Streaming) and act.platform == "Twitch":
+                if act.url:
+                    tnimi = act.url.split("/")[-1].lower()
                     break
-        if twitch_nimi:
+        if tnimi:
             count = await bot.twitch_col.count_documents({"guild_id": interaction.guild.id})
             if count < MAX_CHANNELS:
-                await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": twitch_nimi},
-                    {"$set": {"nimi": twitch_nimi, "guild_id": interaction.guild.id}}, upsert=True)
+                await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": tnimi},
+                    {"$set": {"nimi": tnimi, "guild_id": interaction.guild.id}}, upsert=True)
                 lisatyt += 1
             else: break
-    await interaction.followup.send(f"✅ Rooliseuranta valmis! Lisätty {lisatyt} kanavaa. (Yhteiskapasiteetti: {MAX_CHANNELS})")
+    await interaction.followup.send(f"✅ Rooliseuranta valmis! Lisätty {lisatyt} kanavaa.")
 
 @bot.tree.command(name="twitch_lisaa", description="Lisää Twitch-kanava")
 async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
@@ -224,6 +237,16 @@ async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
     if count >= MAX_CHANNELS: 
         return await interaction.followup.send(f"❌ Raja {MAX_CHANNELS} täynnä!")
     await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()},
+        {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
+    await interaction.followup.send(f"✅ Seurataan: **{nimi}**")
+
+@bot.tree.command(name="kick_lisaa", description="Lisää Kick-kanava")
+async def kick_lisaa(interaction: discord.Interaction, nimi: str):
+    await interaction.response.defer()
+    count = await bot.kick_col.count_documents({"guild_id": interaction.guild.id})
+    if count >= MAX_CHANNELS: 
+        return await interaction.followup.send(f"❌ Raja {MAX_CHANNELS} täynnä!")
+    await bot.kick_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()},
         {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
     await interaction.followup.send(f"✅ Seurataan: **{nimi}**")
 
@@ -236,7 +259,7 @@ async def poista(interaction: discord.Interaction, nimi: str):
     if t.deleted_count > 0 or k.deleted_count > 0:
         await interaction.followup.send(f"🗑️ Poistettu: **{nimi}**")
     else:
-        await interaction.followup.send(f"❓ Kanavaa ei löytynyt listalta.")
+        await interaction.followup.send(f"❓ Kanavaa ei löytynyt.")
 
 async def tarkista_kick_api(nimi):
     url = f"https://kick.com/api/v1/channels/{nimi}"

@@ -48,7 +48,6 @@ class TerasBot(commands.Bot):
             self.main_loop.start()
         print(f"✅ TeräsBot on valmis ja slash-komennot synkronoitu.")
 
-        # --- WEB API RAILWAYTA VARTEN ---
         app = web.Application()
         app.add_routes([web.get('/', self.api_status)])
         runner = web.AppRunner(app)
@@ -146,7 +145,6 @@ bot = TerasBot()
 
 @bot.tree.command(name="ohje", description="Näytä botin käyttöohjeet")
 async def ohje(interaction: discord.Interaction):
-    # KORJAUS: Lisätty defer ja followup estämään 404 Unknown Interaction
     try:
         await interaction.response.defer()
     except: return
@@ -172,7 +170,9 @@ async def ohje(interaction: discord.Interaction):
     ), inline=False)
     
     embed.set_footer(text="Vinkki: Botti poistaa ilmoitukset automaattisesti striimin päätyttyä!")
-    await interaction.followup.send(embed=embed)
+    try:
+        await interaction.followup.send(embed=embed)
+    except: pass
 
 @bot.tree.command(name="aseta_kanava", description="Valitse ilmoituskanava")
 @app_commands.checks.has_permissions(administrator=True)
@@ -233,7 +233,11 @@ async def kick_lisaa(interaction: discord.Interaction, nimi: str):
 @bot.tree.command(name="rooli_seuranta", description="Lisää koko roolin jäsenet Twitch-seurantaan")
 @app_commands.checks.has_permissions(administrator=True)
 async def rooli_seuranta(interaction: discord.Interaction, rooli: discord.Role):
-    await interaction.response.defer()
+    try:
+        await interaction.response.defer()
+    except discord.errors.NotFound:
+        return
+
     lisatyt = 0
     for member in rooli.members:
         tnimi = None
@@ -243,10 +247,15 @@ async def rooli_seuranta(interaction: discord.Interaction, rooli: discord.Role):
                     tnimi = act.url.split("/")[-1].lower()
                     break
         if tnimi:
-            await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": tnimi},
-                {"$set": {"nimi": tnimi, "guild_id": interaction.guild.id}}, upsert=True)
-            lisatyt += 1
-    await interaction.followup.send(f"✅ Rooliseuranta valmis! Lisätty {lisatyt} kanavaa.")
+            count = await bot.twitch_col.count_documents({"guild_id": interaction.guild.id})
+            if count < MAX_CHANNELS:
+                await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": tnimi},
+                    {"$set": {"nimi": tnimi, "guild_id": interaction.guild.id}}, upsert=True)
+                lisatyt += 1
+            else: break
+    try:
+        await interaction.followup.send(f"✅ Rooliseuranta valmis! Lisätty {lisatyt} kanavaa livenä olevista jäsenistä.")
+    except: pass
 
 @bot.tree.command(name="poista", description="Lopeta kanavan seuranta")
 async def poista(interaction: discord.Interaction, nimi: str):
@@ -259,7 +268,6 @@ async def poista(interaction: discord.Interaction, nimi: str):
     else:
         await interaction.followup.send(f"❓ Kanavaa **{nimi}** ei löytynyt listalta.")
 
-# --- APUFUNKTIOT ---
 async def tarkista_kick_api(nimi):
     url = f"https://kick.com/api/v1/channels/{nimi}"
     async with AsyncSession(impersonate="chrome110") as session:
@@ -275,7 +283,6 @@ async def tarkista_kick_api(nimi):
         except: pass
     return {"live": False}
 
-# --- TERVETULOVIASTIT ---
 @bot.event
 async def on_member_join(member):
     conf = await bot.config_col.find_one({"guild_id": member.guild.id})

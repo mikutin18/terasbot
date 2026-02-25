@@ -146,6 +146,11 @@ bot = TerasBot()
 
 @bot.tree.command(name="ohje", description="Näytä botin käyttöohjeet")
 async def ohje(interaction: discord.Interaction):
+    # KORJAUS: Lisätty defer ja followup estämään 404 Unknown Interaction
+    try:
+        await interaction.response.defer()
+    except: return
+
     embed = discord.Embed(title="🤖 Teräsbot - Käyttöohjeet", color=0x3498db)
     embed.description = "Tässä on kootusti kaikki komennot ja vinkit botin käyttöön."
     
@@ -167,7 +172,7 @@ async def ohje(interaction: discord.Interaction):
     ), inline=False)
     
     embed.set_footer(text="Vinkki: Botti poistaa ilmoitukset automaattisesti striimin päätyttyä!")
-    await interaction.response.send_message(embed=embed)
+    await interaction.followup.send(embed=embed)
 
 @bot.tree.command(name="aseta_kanava", description="Valitse ilmoituskanava")
 @app_commands.checks.has_permissions(administrator=True)

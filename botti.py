@@ -159,22 +159,52 @@ async def ohje(interaction: discord.Interaction):
     ), inline=False)
     
     embed.add_field(name="➕ Seurannan lisääminen", value=(
-        "`/twitch_lisaa [nimi]` - Lisää Twitch-seuranta.\n"
+        "`/twitch_lisaa [nimi]` - Lisää yksi Twitch-kanava.\n"
+        "`/twitch_massalisaa [nimet]` - Lisää useita nimiä (erota välilyönnillä).\n"
         "`/kick_lisaa [nimi]` - Lisää Kick-seuranta.\n"
         "`/rooli_seuranta @rooli` - Tuo roolin jäsenet seurantaan."
     ), inline=False)
     
     embed.add_field(name="📋 Listat ja hallinta", value=(
-        f"`/twitch_lista` - Näytä Twitch-kanavat (max {MAX_CHANNELS}).\n"
-        f"`/kick_lista` - Näytä Kick-kanavat (max {MAX_CHANNELS}).\n"
+        f"`/twitch_lista` - Näytä Twitch-kanavat.\n"
+        f"`/kick_lista` - Näytä Kick-kanavat.\n"
         "`/poista [nimi]` - Lopeta kanavan seuranta.\n"
-        "`/nollaa` - Tyhjennä kaikki asetukset ja listat."
+        "`/nollaa` - Tyhjennä kaikki asetukset."
     ), inline=False)
     
     embed.set_footer(text=f"TeräsBot | Yhteisseuranta raja: {MAX_CHANNELS} per palvelin")
     try:
         await interaction.followup.send(embed=embed)
     except: pass
+
+@bot.tree.command(name="twitch_massalisaa", description="Lisää useita Twitch-kanavia kerralla (erota välilyönnillä)")
+@app_commands.checks.has_permissions(administrator=True)
+async def twitch_massalisaa(interaction: discord.Interaction, nimet: str):
+    await interaction.response.defer()
+    nimilista = nimet.replace(",", " ").split()
+    lisatyt = []
+    
+    nykyiset = await bot.twitch_col.count_documents({"guild_id": interaction.guild.id})
+    
+    for nimi in nimilista:
+        nimi = nimi.strip().lower()
+        if not nimi: continue
+        
+        if (nykyiset + len(lisatyt)) < MAX_CHANNELS:
+            await bot.twitch_col.update_one(
+                {"guild_id": interaction.guild.id, "nimi": nimi},
+                {"$set": {"nimi": nimi, "guild_id": interaction.guild.id}}, 
+                upsert=True
+            )
+            lisatyt.append(nimi)
+        else:
+            break
+
+    vastaus = f"✅ Lisätty {len(lisatyt)} kanavaa seurantaan."
+    if len(lisatyt) < len(nimilista):
+        vastaus += f"\n⚠️ Raja ({MAX_CHANNELS}) tuli vastaan."
+    
+    await interaction.followup.send(vastaus)
 
 @bot.tree.command(name="twitch_lista", description="Näytä kaikki seuratut Twitch-kanavat")
 async def twitch_lista(interaction: discord.Interaction):

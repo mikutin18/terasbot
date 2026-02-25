@@ -5,6 +5,7 @@ from discord import app_commands
 import aiohttp
 from aiohttp import web
 import time
+import asyncio
 from motor.motor_asyncio import AsyncIOMotorClient
 from curl_cffi.requests import AsyncSession
 from dotenv import load_dotenv
@@ -46,8 +47,9 @@ class TerasBot(commands.Bot):
         await self.tree.sync()
         if not self.main_loop.is_running():
             self.main_loop.start()
-        print(f"✅ TeräsBot on valmis ja slash-komennot synkronoitu.")
+        print(f"✅ TeräsBot on valmis ja kaikki toiminnot aktivoitu.")
 
+        # Health Check API
         app = web.Application()
         app.add_routes([web.get('/', self.api_status)])
         runner = web.AppRunner(app)
@@ -57,6 +59,14 @@ class TerasBot(commands.Bot):
 
     async def api_status(self, request): 
         return web.json_response({"status": "online"})
+
+    async def close(self):
+        """Sulkee istunnot siististi botin sammuessa."""
+        if self.session:
+            await self.session.close()
+        if self.db_client:
+            self.db_client.close()
+        await super().close()
 
     async def hae_twitch_token(self):
         if self.twitch_token and time.time() < self.twitch_token_expires:
@@ -71,6 +81,23 @@ class TerasBot(commands.Bot):
                 return self.twitch_token
         return None
 
+    # --- TERVETULOTOIMINTO ---
+    async def on_member_join(self, member):
+        conf = await self.config_col.find_one({"guild_id": member.guild.id})
+        if not conf or not conf.get("welcome_channel_id"): return
+        
+        chan = member.guild.get_channel(conf["welcome_channel_id"])
+        if chan:
+            emb = discord.Embed(
+                title=f"Tervetuloa!", 
+                description=f"Moi {member.mention}! Tervetuloa palvelimelle **{member.guild.name}**.", 
+                color=0x2ecc71
+            )
+            emb.set_thumbnail(url=member.display_avatar.url)
+            try: await chan.send(embed=emb)
+            except: pass
+
+    # --- PÄÄSILMUKKA ---
     @tasks.loop(seconds=60)
     async def main_loop(self):
         t_token = await self.hae_twitch_token()
@@ -81,33 +108,36 @@ class TerasBot(commands.Bot):
         uniikit_k_nimet = list(set([d["nimi"] for d in kaikki_k_docs]))
         globaalisti_livessa = {}
 
+        # Twitch haku paloissa (Chunking 100 kpl)
         if t_token and uniikit_t_nimet:
-            # Twitch API rajoittaa noutoa, tehdään osissa jos nimiä on paljon
-            url = "https://api.twitch.tv/helix/streams?" + "&".join([f"user_login={n}" for n in uniikit_t_nimet[:100]])
-            headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {t_token}"}
-            async with self.session.get(url, headers=headers) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    for s in data.get("data", []):
-                        img = s['thumbnail_url'].replace('{width}x{height}', '1280x720')
-                        globaalisti_livessa[f"twitch-{s['user_login'].lower()}"] = {
-                            "title": s['title'], "user": s['user_name'], "game": s['game_name'], 
-                            "url": f"https://twitch.tv/{s['user_login']}", "img": img, "color": 0x9146FF,
-                            "user_login": s['user_login'].lower()
-                        }
+            for i in range(0, len(uniikit_t_nimet), 100):
+                chunk = uniikit_t_nimet[i:i+100]
+                url = "https://api.twitch.tv/helix/streams?" + "&".join([f"user_login={n}" for n in chunk])
+                headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {t_token}"}
+                try:
+                    async with self.session.get(url, headers=headers) as resp:
+                        if resp.status == 200:
+                            data = await resp.json()
+                            for s in data.get("data", []):
+                                img = s['thumbnail_url'].replace('{width}x{height}', '1280x720')
+                                globaalisti_livessa[f"twitch-{s['user_login'].lower()}"] = {
+                                    "title": s['title'], "user": s['user_name'], "game": s['game_name'], 
+                                    "url": f"https://twitch.tv/{s['user_login']}", "img": img, "color": 0x9146FF
+                                }
+                except: pass
 
+        # Kick haku
         for knimi in uniikit_k_nimet:
             res = await tarkista_kick_api(knimi)
-            if res["live"]: globaalisti_livessa[f"kick-{knimi.lower()}"] = res
+            if res.get("live"): globaalisti_livessa[f"kick-{knimi.lower()}"] = res
 
+        # Päivitykset palvelimittain
         for guild in self.guilds:
             conf = await self.config_col.find_one({"guild_id": guild.id}) or {}
             chan_id = conf.get("channel_id")
             if not chan_id: continue
             
             chan = guild.get_channel(chan_id)
-            live_rooli = guild.get_role(conf.get("live_role_id"))
-            
             if not chan: continue
 
             palvelimen_kanavat = [f"twitch-{d['nimi']}" for d in kaikki_t_docs if d["guild_id"] == guild.id] + \
@@ -115,23 +145,23 @@ class TerasBot(commands.Bot):
             
             for key in palvelimen_kanavat:
                 stream_id = f"{guild.id}-{key}"
+                live_rooli = guild.get_role(conf.get("live_role_id"))
                 
                 if key in globaalisti_livessa:
                     info = globaalisti_livessa[key]
                     
-                    if live_rooli:
-                        t_nimi = key.split("-")[1]
-                        member = discord.utils.get(guild.members, name=t_nimi)
-                        if member and live_rooli not in member.roles:
-                            try: await member.add_roles(live_rooli)
-                            except: pass
+                    # Live-roolin hallinta
+                    t_nimi = key.split("-")[1]
+                    member = discord.utils.get(guild.members, name=t_nimi)
+                    if member and live_rooli and live_rooli not in member.roles:
+                        try: await member.add_roles(live_rooli)
+                        except: pass
 
                     ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
                     if not ilmoitettu:
                         emb = discord.Embed(title=info["title"], url=info["url"], color=info["color"])
                         emb.set_author(name=f"{info['user']} on nyt livenä!")
                         if info.get("game"): emb.add_field(name="Peli", value=info["game"], inline=True)
-                        emb.set_footer(text=f"TeräsBot | Raja: {MAX_CHANNELS} kanavaa")
                         if info.get("img"): emb.set_image(url=info["img"])
                         
                         ping_id = conf.get("ping_role_id")
@@ -146,32 +176,36 @@ class TerasBot(commands.Bot):
                             )
                         except: pass
                 else:
+                    # Offline - Viestin muokkaus (Edit)
                     ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
                     if ilmoitettu:
-                        if live_rooli:
-                            t_nimi = key.split("-")[1]
-                            member = discord.utils.get(guild.members, name=t_nimi)
-                            if member and live_rooli in member.roles:
-                                try: await member.remove_roles(live_rooli)
-                                except: pass
+                        t_nimi = key.split("-")[1]
+                        member = discord.utils.get(guild.members, name=t_nimi)
+                        if member and live_rooli and live_rooli in member.roles:
+                            try: await member.remove_roles(live_rooli)
+                            except: pass
 
                         try:
                             msg_chan = self.get_channel(ilmoitettu["channel_id"])
                             if msg_chan:
-                                vanha_viesti = await msg_chan.fetch_message(ilmoitettu["msg_id"])
-                                await vanha_viesti.delete()
+                                v = await msg_chan.fetch_message(ilmoitettu["msg_id"])
+                                if v.embeds:
+                                    old_emb = v.embeds[0]
+                                    old_emb.color = discord.Color.dark_grey()
+                                    old_emb.set_author(name=f"{old_emb.author.name.split(' on ')[0]} - Lähetys päättyi.")
+                                    old_emb.set_image(url=None)
+                                    await v.edit(content="🔴 *Lähetys päättyi.*", embed=old_emb)
                         except: pass
                         await self.sent_alerts_col.delete_one({"stream_key": stream_id})
 
 bot = TerasBot()
 
 # --- APUFUNKTIOT ---
-
 async def tarkista_kick_api(nimi):
     url = f"https://kick.com/api/v1/channels/{nimi}"
     async with AsyncSession(impersonate="chrome110") as session:
         try:
-            resp = await session.get(url)
+            resp = await session.get(url, timeout=10)
             if resp.status_code == 200:
                 data = resp.json()
                 if data.get("livestream"):
@@ -186,134 +220,89 @@ async def tarkista_kick_api(nimi):
 
 @bot.tree.command(name="ohje", description="Näytä botin käyttöohjeet")
 async def ohje(interaction: discord.Interaction):
-    try: await interaction.response.defer()
-    except: return
-    
     embed = discord.Embed(title="🤖 Teräsbot - Käyttöohjeet", color=0x3498db)
-    embed.description = f"Tässä on komennot botin käyttöön. Raja: **{MAX_CHANNELS} kanavaa**."
-    embed.add_field(name="⚙️ Asetukset (Admin)", value=(
-        "`/aseta_kanava #kanava` - Ilmoituskanava.\n"
-        "`/aseta_rooli @rooli` - Ping-rooli.\n"
-        "`/aseta_live_rooli @rooli` - Automaattinen live-rooli."
-    ), inline=False)
-    embed.add_field(name="💜 Twitch", value=(
-        "`/twitch_lisaa [nimi]` - Lisää kanava.\n"
-        "`/twitch_lista` - Näytä seurattavat.\n"
-        "`/twitch_poista [nimi]` - Poista kanava.\n"
-        "`/twitch_tyhjenna` - Tyhjennä koko lista."
-    ), inline=True)
-    embed.add_field(name="💚 Kick", value=(
-        "`/kick_lisaa [nimi]` - Lisää kanava.\n"
-        "`/kick_lista` - Näytä seurattavat.\n"
-        "`/kick_poista [nimi]` - Poista kanava.\n"
-        "`/kick_tyhjenna` - Tyhjennä koko lista."
-    ), inline=True)
-    await interaction.followup.send(embed=embed)
+    embed.add_field(name="⚙️ Asetukset", value="`/aseta_kanava`, `/aseta_rooli`, `/aseta_live_rooli`, `/aseta_tervetuloa`", inline=False)
+    embed.add_field(name="➕ Seuranta", value="`/twitch_lisaa`, `/twitch_massalisaa`, `/kick_lisaa`", inline=False)
+    embed.add_field(name="📋 Hallinta", value="`/twitch_lista`, `/kick_lista`, `/poista`, `/nollaa`", inline=False)
+    await interaction.response.send_message(embed=embed)
 
-# --- TWITCH KOMENNOT ---
-
-@bot.tree.command(name="twitch_lisaa", description="Lisää Twitch-kanava seurantaan")
+@bot.tree.command(name="twitch_massalisaa", description="Lisää useita Twitch-kanavia (erota välilyönnillä)")
 @app_commands.checks.has_permissions(administrator=True)
-async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
-    if not interaction.guild: return
-    try: await interaction.response.defer()
-    except: return
-    
-    nimi = nimi.lower().strip()
-    nykyiset = await bot.twitch_col.count_documents({"guild_id": interaction.guild.id})
-    if nykyiset >= MAX_CHANNELS:
-        return await interaction.followup.send("❌ Raja täynnä.")
-
-    await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi},
-                                   {"$set": {"nimi": nimi, "guild_id": interaction.guild.id}}, upsert=True)
-    await interaction.followup.send(f"✅ Seurataan nyt Twitchissä: **{nimi}**")
-
-@bot.tree.command(name="twitch_lista", description="Näytä seuratut Twitch-kanavat")
-async def twitch_lista(interaction: discord.Interaction):
-    if not interaction.guild: return
-    try: await interaction.response.defer()
-    except: return
-    
-    kanavat = await bot.twitch_col.find({"guild_id": interaction.guild.id}).to_list(length=None)
-    if not kanavat: return await interaction.followup.send("Ei seurattuja Twitch-kanavia.")
-    
-    lista = "\n".join([f"• {k['nimi']}" for k in kanavat])
-    await interaction.followup.send(embed=discord.Embed(title="💜 Twitch-lista", description=lista, color=0x9146FF))
-
-@bot.tree.command(name="twitch_poista", description="Poista Twitch-kanava")
-@app_commands.checks.has_permissions(administrator=True)
-async def twitch_poista(interaction: discord.Interaction, nimi: str):
-    if not interaction.guild: return
+async def twitch_massalisaa(interaction: discord.Interaction, nimet: str):
     await interaction.response.defer()
-    res = await bot.twitch_col.delete_one({"guild_id": interaction.guild.id, "nimi": nimi.lower().strip()})
-    await interaction.followup.send("🗑️ Poistettu." if res.deleted_count else "❓ Ei löytynyt.")
+    lisatty = 0
+    for n in nimet.lower().split():
+        count = await bot.twitch_col.count_documents({"guild_id": interaction.guild.id})
+        if count < MAX_CHANNELS:
+            await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": n}, {"$set": {"nimi": n, "guild_id": interaction.guild.id}}, upsert=True)
+            lisatty += 1
+    await interaction.followup.send(f"✅ Lisätty {lisatty} Twitch-kanavaa.")
 
-@bot.tree.command(name="twitch_tyhjenna", description="Tyhjennä koko Twitch-lista")
+@bot.tree.command(name="poista", description="Poista kanava seurannasta (Twitch/Kick)")
 @app_commands.checks.has_permissions(administrator=True)
-async def twitch_tyhjenna(interaction: discord.Interaction):
-    if not interaction.guild: return
-    await bot.twitch_col.delete_many({"guild_id": interaction.guild.id})
-    await interaction.response.send_message("🗑️ Kaikki Twitch-kanavat poistettu.", ephemeral=True)
+async def poista(interaction: discord.Interaction, nimi: str):
+    n = nimi.lower().strip()
+    r1 = await bot.twitch_col.delete_one({"guild_id": interaction.guild.id, "nimi": n})
+    r2 = await bot.kick_col.delete_one({"guild_id": interaction.guild.id, "nimi": n})
+    await interaction.response.send_message(f"🗑️ Poistettu: **{n}**" if (r1.deleted_count or r2.deleted_count) else "❓ Kanavaa ei löytynyt.")
 
-# --- KICK KOMENNOT ---
-
-@bot.tree.command(name="kick_lisaa", description="Lisää Kick-kanava seurantaan")
+@bot.tree.command(name="nollaa", description="Tyhjennä kaikki asetukset ja listat")
 @app_commands.checks.has_permissions(administrator=True)
-async def kick_lisaa(interaction: discord.Interaction, nimi: str):
-    if not interaction.guild: return
-    try: await interaction.response.defer()
-    except: return
-    
-    nimi = nimi.lower().strip()
-    nykyiset = await bot.kick_col.count_documents({"guild_id": interaction.guild.id})
-    if nykyiset >= MAX_CHANNELS:
-        return await interaction.followup.send("❌ Raja täynnä.")
-
-    await bot.kick_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi},
-                                 {"$set": {"nimi": nimi, "guild_id": interaction.guild.id}}, upsert=True)
-    await interaction.followup.send(f"✅ Seurataan nyt Kickissä: **{nimi}**")
-
-@bot.tree.command(name="kick_lista", description="Näytä seuratut Kick-kanavat")
-async def kick_lista(interaction: discord.Interaction):
-    if not interaction.guild: return
-    try: await interaction.response.defer()
-    except: return
-    
-    kanavat = await bot.kick_col.find({"guild_id": interaction.guild.id}).to_list(length=None)
-    if not kanavat: return await interaction.followup.send("Ei seurattuja Kick-kanavia.")
-    
-    lista = "\n".join([f"• {k['nimi']}" for k in kanavat])
-    await interaction.followup.send(embed=discord.Embed(title="💚 Kick-lista", description=lista, color=0x53fc18))
-
-@bot.tree.command(name="kick_poista", description="Poista Kick-kanava")
-@app_commands.checks.has_permissions(administrator=True)
-async def kick_poista(interaction: discord.Interaction, nimi: str):
-    if not interaction.guild: return
-    await interaction.response.defer()
-    res = await bot.kick_col.delete_one({"guild_id": interaction.guild.id, "nimi": nimi.lower().strip()})
-    await interaction.followup.send("🗑️ Poistettu." if res.deleted_count else "❓ Ei löytynyt.")
-
-@bot.tree.command(name="kick_tyhjenna", description="Tyhjennä koko Kick-lista")
-@app_commands.checks.has_permissions(administrator=True)
-async def kick_tyhjenna(interaction: discord.Interaction):
-    if not interaction.guild: return
-    await bot.kick_col.delete_many({"guild_id": interaction.guild.id})
-    await interaction.response.send_message("🗑️ Kaikki Kick-kanavat poistettu.", ephemeral=True)
-
-# --- HALLINTA KOMENNOT ---
+async def nollaa(interaction: discord.Interaction):
+    gid = interaction.guild.id
+    await bot.twitch_col.delete_many({"guild_id": gid})
+    await bot.kick_col.delete_many({"guild_id": gid})
+    await bot.config_col.delete_one({"guild_id": gid})
+    await interaction.response.send_message("⚠️ Kaikki tiedot nollattu tältä palvelimelta.")
 
 @bot.tree.command(name="aseta_kanava", description="Valitse ilmoituskanava")
 @app_commands.checks.has_permissions(administrator=True)
 async def aseta_kanava(interaction: discord.Interaction, kanava: discord.TextChannel):
-    if not interaction.guild: return
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"channel_id": kanava.id}}, upsert=True)
-    await interaction.response.send_message(f"✅ Kanava asetettu: {kanava.mention}")
+    await interaction.response.send_message(f"✅ Ilmoituskanava: {kanava.mention}")
 
-@bot.tree.command(name="aseta_live_rooli", description="Rooli, joka annetaan striimaajille")
+@bot.tree.command(name="aseta_tervetuloa", description="Valitse tervetulokanava")
+@app_commands.checks.has_permissions(administrator=True)
+async def aseta_tervetuloa(interaction: discord.Interaction, kanava: discord.TextChannel):
+    await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"welcome_channel_id": kanava.id}}, upsert=True)
+    await interaction.response.send_message(f"👋 Tervetulokanava: {kanava.mention}")
+
+@bot.tree.command(name="aseta_live_rooli", description="Rooli joka annetaan livenä oleville")
 @app_commands.checks.has_permissions(administrator=True)
 async def aseta_live_rooli(interaction: discord.Interaction, rooli: discord.Role):
-    if not interaction.guild: return
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"live_role_id": rooli.id}}, upsert=True)
-    await interaction.response.send_message(f"✅ Live-rooli asetettu: {rooli.name}")
+    await interaction.response.send_message(f"✅ Live-rooli: **{rooli.name}**")
+
+@bot.tree.command(name="aseta_rooli", description="Rooli jota pingataan striimin alkaessa")
+@app_commands.checks.has_permissions(administrator=True)
+async def aseta_rooli(interaction: discord.Interaction, rooli: discord.Role):
+    await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"ping_role_id": rooli.id}}, upsert=True)
+    await interaction.response.send_message(f"🔔 Ping-rooli: **{rooli.name}**")
+
+@bot.tree.command(name="twitch_lisaa", description="Lisää yksi Twitch-kanava")
+@app_commands.checks.has_permissions(administrator=True)
+async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
+    n = nimi.lower().strip()
+    await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": n}, {"$set": {"nimi": n, "guild_id": interaction.guild.id}}, upsert=True)
+    await interaction.response.send_message(f"✅ Seurataan nyt: **{n}** (Twitch)")
+
+@bot.tree.command(name="kick_lisaa", description="Lisää yksi Kick-kanava")
+@app_commands.checks.has_permissions(administrator=True)
+async def kick_lisaa(interaction: discord.Interaction, nimi: str):
+    n = nimi.lower().strip()
+    await bot.kick_col.update_one({"guild_id": interaction.guild.id, "nimi": n}, {"$set": {"nimi": n, "guild_id": interaction.guild.id}}, upsert=True)
+    await interaction.response.send_message(f"✅ Seurataan nyt: **{n}** (Kick)")
+
+@bot.tree.command(name="twitch_lista", description="Näytä seurattavat Twitch-kanavat")
+async def twitch_lista(interaction: discord.Interaction):
+    kanavat = await bot.twitch_col.find({"guild_id": interaction.guild.id}).to_list(length=None)
+    lista = "\n".join([f"• {k['nimi']}" for k in kanavat]) if kanavat else "Ei kanavia."
+    await interaction.response.send_message(embed=discord.Embed(title="💜 Twitch-seuranta", description=lista, color=0x9146FF))
+
+@bot.tree.command(name="kick_lista", description="Näytä seurattavat Kick-kanavat")
+async def kick_lista(interaction: discord.Interaction):
+    kanavat = await bot.kick_col.find({"guild_id": interaction.guild.id}).to_list(length=None)
+    lista = "\n".join([f"• {k['nimi']}" for k in kanavat]) if kanavat else "Ei kanavia."
+    await interaction.response.send_message(embed=discord.Embed(title="💚 Kick-seuranta", description=lista, color=0x53fc18))
 
 bot.run(DISCORD_TOKEN)

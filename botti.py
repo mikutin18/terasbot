@@ -35,7 +35,7 @@ class TerasBot(commands.Bot):
         self.db_client = None
         self.twitch_token = None
         self.twitch_token_expires = 0
-        self.active_streams = {} # Älykäs seuranta muistissa
+        self.active_streams = {} # Paikallinen seuranta
 
     async def setup_hook(self):
         self.session = aiohttp.ClientSession()
@@ -45,9 +45,11 @@ class TerasBot(commands.Bot):
         self.config_col = db["server_config"]
         self.twitch_col = db["twitch_channels"]
         self.kick_col = db["kick_channels"]
+        self.sent_alerts_col = db["sent_alerts"] # TUPLASUOJA: Tietokanta lähetetyille viesteille
         
         await self.tree.sync()
-        self.main_loop.start() # Reaaliaikainen seuranta 60s välein
+        if not self.main_loop.is_running():
+            self.main_loop.start()
         print(f"✅ TeräsBot on valmis ja slash-komennot synkronoitu.")
 
         # --- WEB API (Dashboard-yhteys) ---
@@ -133,8 +135,12 @@ class TerasBot(commands.Bot):
             
             for key in palvelimen_seurattavat:
                 stream_id = f"{guild.id}-{key}"
+                
                 if key in globaalisti_livessa:
-                    if stream_id not in self.active_streams:
+                    # TUPLASUOJA: Tarkistetaan tietokannasta onko tästä striimistä jo ilmoitettu
+                    ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
+                    
+                    if not ilmoitettu:
                         info = globaalisti_livessa[key]
                         emb = discord.Embed(title=info["title"], url=info["url"], color=info["color"])
                         emb.set_author(name=f"{info['user']} on nyt livenä!")
@@ -142,14 +148,27 @@ class TerasBot(commands.Bot):
                         emb.set_footer(text=f"TeräsBot | Yhteiskapasiteetti: {MAX_CHANNELS} kanavaa")
                         if info.get("img"): emb.set_image(url=info["img"])
                         content = f"<@&{conf['ping_role_id']}>" if conf.get("ping_role_id") else ""
-                        msg = await chan.send(content=content, embed=emb)
-                        self.active_streams[stream_id] = msg.id
-                elif stream_id in self.active_streams:
-                    try:
-                        vanha_viesti = await chan.fetch_message(self.active_streams[stream_id])
-                        await vanha_viesti.delete() # Automaattinen siivous
-                    except: pass
-                    del self.active_streams[stream_id]
+                        
+                        try:
+                            msg = await chan.send(content=content, embed=emb)
+                            # Tallennetaan viesti tietokantaan, jotta toinen botti ei lähetä tuplaa
+                            await self.sent_alerts_col.update_one(
+                                {"stream_key": stream_id},
+                                {"$set": {"msg_id": msg.id, "guild_id": guild.id, "channel_id": chan.id}},
+                                upsert=True
+                            )
+                        except: pass
+                else:
+                    # Striimi loppui: poistetaan ilmoitus ja tietokantamerkintä
+                    ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
+                    if ilmoitettu:
+                        try:
+                            msg_chan = self.get_channel(ilmoitettu["channel_id"])
+                            if msg_chan:
+                                vanha_viesti = await msg_chan.fetch_message(ilmoitettu["msg_id"])
+                                await vanha_viesti.delete()
+                        except: pass
+                        await self.sent_alerts_col.delete_one({"stream_key": stream_id})
 
 bot = TerasBot()
 
@@ -166,7 +185,7 @@ async def ohje(interaction: discord.Interaction):
 @bot.tree.command(name="aseta_kanava", description="Aseta ilmoituskanava")
 @app_commands.checks.has_permissions(administrator=True)
 async def aseta_kanava(interaction: discord.Interaction, kanava: discord.TextChannel):
-    await interaction.response.defer(ephemeral=True) # Estää aikakatkaisun
+    await interaction.response.defer(ephemeral=True)
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"channel_id": kanava.id}}, upsert=True)
     await interaction.followup.send(f"✅ Kanava asetettu: {kanava.mention}")
 
@@ -180,7 +199,7 @@ async def aseta_rooli(interaction: discord.Interaction, rooli: discord.Role):
 @bot.tree.command(name="rooli_seuranta", description="Lisää striimaajat roolista")
 @app_commands.checks.has_permissions(administrator=True)
 async def rooli_seuranta(interaction: discord.Interaction, rooli: discord.Role):
-    await interaction.response.defer() # Massahaku vie aikaa
+    await interaction.response.defer()
     lisatyt = 0
     for member in rooli.members:
         twitch_nimi = None

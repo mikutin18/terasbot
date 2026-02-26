@@ -35,19 +35,24 @@ class TerasBot(commands.Bot):
         self.twitch_token_expires = 0
 
     async def setup_hook(self):
-        self.session = aiohttp.ClientSession()
-        self.db_client = AsyncIOMotorClient(MONGO_URL)
-        db = self.db_client["terasbot_db"]
+        if self.session is None:
+            self.session = aiohttp.ClientSession()
         
+        if self.db_client is None:
+            self.db_client = AsyncIOMotorClient(MONGO_URL)
+        
+        db = self.db_client["terasbot_db"]
         self.config_col = db["server_config"]
         self.twitch_col = db["twitch_channels"]
         self.kick_col = db["kick_channels"]
         self.sent_alerts_col = db["sent_alerts"]
         
         await self.tree.sync()
+        
         if not self.main_loop.is_running():
             self.main_loop.start()
-        print(f"✅ TeräsBot valmis ja käynnistetty.")
+            
+        print(f"✅ TeräsBot valmis Railwayssa. Portti: {PORT}")
 
         app = web.Application()
         app.add_routes([web.get('/', self.api_status)])
@@ -77,17 +82,11 @@ class TerasBot(commands.Bot):
                 return self.twitch_token
         return None
 
-    async def on_member_join(self, member):
-        conf = await self.config_col.find_one({"guild_id": member.guild.id})
-        if conf and conf.get("welcome_channel_id"):
-            chan = member.guild.get_channel(conf["welcome_channel_id"])
-            if chan:
-                emb = discord.Embed(description=f"Tervetuloa palvelimelle {member.mention}!", color=0x3498db)
-                try: await chan.send(embed=emb)
-                except: pass
-
     @tasks.loop(seconds=60)
     async def main_loop(self):
+        # Odotetaan pieni satunnainen hetki, jotta mahdolliset tuplabotit eivät aloita samaan aikaan
+        await asyncio.sleep(2)
+        
         t_token = await self.hae_twitch_token()
         kaikki_t_docs = await self.twitch_col.find({}).to_list(length=None)
         kaikki_k_docs = await self.kick_col.find({}).to_list(length=None)
@@ -132,6 +131,10 @@ class TerasBot(commands.Bot):
                     ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
                     
                     if not ilmoitettu:
+                        # Railway-optimointi: Tarkistetaan uudelleen juuri ennen lähetystä
+                        varmistus = await self.sent_alerts_col.find_one({"stream_key": stream_id})
+                        if varmistus: continue
+
                         emb = discord.Embed(title=info["title"], url=info["url"], color=info["color"])
                         emb.set_author(name=f"{info['user']} on nyt livenä!")
                         if info.get("game"): emb.add_field(name="Peli", value=info["game"], inline=True)
@@ -186,7 +189,7 @@ async def tarkista_kick_api(nimi):
 @bot.tree.command(name="ohje", description="Näytä botin käyttöohjeet")
 async def ohje(interaction: discord.Interaction):
     emb = discord.Embed(title="🤖 Teräsbot - Käyttöohjeet", color=0x3498db)
-    emb.description = f"Tässä on komennot botin käyttöön. Raja: **{MAX_CHANNELS} kanavaa**."
+    emb.description = f"Tässä on komennot botin käyttöön. Raja: **75 kanavaa**."
     emb.add_field(name="⚙️ Asetukset (Admin)", value=(
         "`/aseta_kanava #kanava` - Ilmoituskanava.\n"
         "`/aseta_rooli @rooli` - Ping-rooli.\n"
@@ -229,7 +232,7 @@ async def aseta_tervetuloa(interaction: discord.Interaction, kanava: discord.Tex
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"welcome_channel_id": kanava.id}}, upsert=True)
     await interaction.response.send_message(f"✅ Tervetulokanava: {kanava.mention}")
 
-@bot.tree.command(name="twitch_lisaa", description="Lisää Twitch-kanava")
+@bot.tree.command(name="twitch_lisaa", description="Lisää yksi Twitch-kanava")
 @app_commands.checks.has_permissions(administrator=True)
 async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
     n = nimi.lower().strip()

@@ -11,7 +11,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from curl_cffi.requests import AsyncSession
 from dotenv import load_dotenv
 
-# Lokitus diagnosointia varten
+# --- LOKITUS ---
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('terasbot')
 
@@ -23,6 +23,8 @@ TWITCH_ID = os.getenv("TWITCH_ID")
 TWITCH_SECRET = os.getenv("TWITCH_SECRET")
 MONGO_URL = os.getenv("MONGO_URL")
 PORT = int(os.getenv("PORT", 8080))
+
+MAX_CHANNELS = 75 
 
 def laske_kesto(aloitusaika):
     if not aloitusaika: return "0min"
@@ -91,7 +93,7 @@ class TerasBot(commands.Bot):
         except: pass
         return None
 
-    @tasks.loop(seconds=45) # Reaaliaikainen mutta turvallinen sykli
+    @tasks.loop(seconds=45)
     async def main_loop(self):
         try:
             await asyncio.sleep(2)
@@ -136,7 +138,6 @@ class TerasBot(commands.Bot):
                     if key in nyt_livessa:
                         info = nyt_livessa[key]
                         if not ilmoitettu:
-                            # Reaaliaikainen ilmoitus striimin alkaessa
                             emb = discord.Embed(title=info["title"], url=info["url"], color=info["color"])
                             emb.set_author(name=info["user"] + " on livenä!")
                             emb.add_field(name="Peli", value=info["game"], inline=True)
@@ -146,7 +147,6 @@ class TerasBot(commands.Bot):
                             msg = await chan.send(content=("<@&" + str(p_id) + ">" if p_id else ""), embed=emb)
                             await self.sent_alerts_col.update_one({"stream_key": stream_id}, {"$set": {"msg_id": msg.id, "aloitusaika": time.time(), "user_login": info.get("login")}}, upsert=True)
                         else:
-                            # Reaaliaikainen keston päivitys
                             kesto = laske_kesto(ilmoitettu.get("aloitusaika"))
                             try:
                                 msg = await chan.fetch_message(ilmoitettu["msg_id"])
@@ -155,7 +155,6 @@ class TerasBot(commands.Bot):
                                 await msg.edit(content="🔴 **Livenä: " + kesto + "**", embed=e)
                             except: pass
                     elif ilmoitettu:
-                        # Loppuyhteenveto keston ja klipin kera
                         kesto = laske_kesto(ilmoitettu.get("aloitusaika"))
                         klp = await self.hae_klippi(ilmoitettu.get("user_login") or "")
                         try:
@@ -253,4 +252,13 @@ async def nollaa(interaction: discord.Interaction):
     await bot.kick_col.delete_many({"guild_id": interaction.guild.id})
     await interaction.response.send_message("⚠️ Kaikki seuratut kanavat poistettu.")
 
-bot.run(DISCORD_TOKEN)
+# --- KÄYNNISTYS JA TOKEN-TARKISTUS ---
+if not DISCORD_TOKEN:
+    logger.error("❌ DISCORD_TOKEN muuttujaa ei löydy! Tarkista Railwayn Variables-asetukset.")
+else:
+    try:
+        bot.run(DISCORD_TOKEN)
+    except discord.errors.LoginFailure:
+        logger.error("❌ Kirjautuminen epäonnistui: Token on virheellinen.")
+    except Exception as e:
+        logger.error(f"❌ Odottamaton virhe käynnistyksessä: {e}")

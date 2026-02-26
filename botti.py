@@ -127,7 +127,6 @@ class TerasBot(commands.Bot):
     @tasks.loop(seconds=45)
     async def main_loop(self):
         try:
-            await asyncio.sleep(2)
             t_token = await self.hae_twitch_token()
             t_docs = await self.twitch_col.find({}).to_list(None)
             k_docs = await self.kick_col.find({}).to_list(None)
@@ -150,8 +149,6 @@ class TerasBot(commands.Bot):
                 res = await tarkista_kick_api(knimi)
                 if res.get("live"): nyt_livessa[f"kick-{knimi.lower()}"] = res
                 await asyncio.sleep(0.5)
-
-            self.viimeisin_live_status = nyt_livessa
 
             for guild in self.guilds:
                 conf = await self.config_col.find_one({"guild_id": guild.id}) or {}
@@ -216,17 +213,30 @@ async def tarkista_kick_api(nimi):
 
 # --- KOMENNOT ---
 
-@bot.tree.command(name="aseta_kanava")
+@bot.command()
+async def sync(ctx):
+    if ctx.author.guild_permissions.administrator:
+        await bot.tree.sync()
+        await ctx.send("✅ Slash-komennot synkronoitu!")
+
+@bot.tree.command(name="ohje", description="Näyttää botin komennot")
+async def ohje(interaction: discord.Interaction):
+    emb = discord.Embed(title="🤖 Teräsbot Ohjeet", color=0x3498db)
+    emb.add_field(name="Hallinta (Admin)", value="`/aseta_kanava` (ilmoitukset)\n`/aseta_tervetuloa` (tervetuloviestit)\n`/aseta_jasenrooli` (nappirooli)\n`/aseta_striimaajarooli` (nappirooli)", inline=False)
+    emb.add_field(name="Seuranta", value="`/twitch_lisaa [nimi]`\n`/kick_lisaa [nimi]`", inline=False)
+    await interaction.response.send_message(embed=emb)
+
+@bot.tree.command(name="aseta_kanava", description="Aseta kanava striimi-ilmoituksille")
 @app_commands.checks.has_permissions(administrator=True)
 async def aseta_kanava(interaction: discord.Interaction, kanava: discord.TextChannel):
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"channel_id": kanava.id}}, upsert=True)
-    await interaction.response.send_message(f"✅ Kanava asetettu: {kanava.mention}")
+    await interaction.response.send_message(f"✅ Striimi-ilmoitukset asetettu kanavalle: {kanava.mention}")
 
-@bot.tree.command(name="aseta_tervetuloa")
+@bot.tree.command(name="aseta_tervetuloa", description="Aseta kanava tervetuloviesteille")
 @app_commands.checks.has_permissions(administrator=True)
 async def aseta_tervetuloa(interaction: discord.Interaction, kanava: discord.TextChannel):
     await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"welcome_channel_id": kanava.id}}, upsert=True)
-    await interaction.response.send_message(f"✅ Tervetulokanava: {kanava.mention}")
+    await interaction.response.send_message(f"✅ Tervetuloviestit asetettu kanavalle: {kanava.mention}")
 
 @bot.tree.command(name="aseta_jasenrooli")
 @app_commands.checks.has_permissions(administrator=True)
@@ -244,13 +254,13 @@ async def aseta_striimaajarooli(interaction: discord.Interaction, rooli: discord
 @app_commands.checks.has_permissions(administrator=True)
 async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
     await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()}, {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
-    await interaction.response.send_message(f"✅ Twitch lisätty: {nimi}")
+    await interaction.response.send_message(f"✅ Twitch lisätty seurantaan: {nimi}")
 
 @bot.tree.command(name="kick_lisaa")
 @app_commands.checks.has_permissions(administrator=True)
 async def kick_lisaa(interaction: discord.Interaction, nimi: str):
     await bot.kick_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()}, {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
-    await interaction.response.send_message(f"✅ Kick lisätty: {nimi}")
+    await interaction.response.send_message(f"✅ Kick lisätty seurantaan: {nimi}")
 
 # --- KÄYNNISTYS ---
 if not DISCORD_TOKEN:

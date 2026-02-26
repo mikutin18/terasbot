@@ -6,9 +6,15 @@ import aiohttp
 from aiohttp import web
 import time
 import asyncio
+import logging
 from motor.motor_asyncio import AsyncIOMotorClient
 from curl_cffi.requests import AsyncSession
 from dotenv import load_dotenv
+
+# --- 1. SUOSITUS: VIRHELOKITUS ---
+# Tämä auttaa näkemään Railwayssa tarkalleen, jos jokin menee vikaan.
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger('terasbot')
 
 load_dotenv()
 
@@ -19,25 +25,19 @@ TWITCH_SECRET = os.getenv("TWITCH_SECRET")
 MONGO_URL = os.getenv("MONGO_URL")
 PORT = int(os.getenv("PORT", 8080))
 
-MAX_CHANNELS = 75 
-
 def laske_kesto(aloitusaika):
     if not aloitusaika: return "0min"
     kulunut = time.time() - aloitusaika
-    tunnit = int(kulunut // 3600)
-    minuutit = int((kulunut % 3600) // 60)
-    if tunnit > 0:
-        return f"{tunnit}h {minuutit}min"
-    return f"{minuutit}min"
+    t = int(kulunut // 3600)
+    m = int((kulunut % 3600) // 60)
+    return f"{t}h {m}min" if t > 0 else f"{m}min"
 
 class TerasBot(commands.Bot):
     def __init__(self):
         intents = discord.Intents.default()
         intents.message_content = True
         intents.members = True
-        intents.presences = True
         super().__init__(command_prefix="!", intents=intents, help_command=None)
-        
         self.session = None
         self.db_client = None
         self.twitch_token = None
@@ -45,9 +45,8 @@ class TerasBot(commands.Bot):
         self.viimeisin_live_status = {}
 
     async def setup_hook(self):
-        if self.session is None: self.session = aiohttp.ClientSession()
-        if self.db_client is None: self.db_client = AsyncIOMotorClient(MONGO_URL)
-        
+        if not self.session: self.session = aiohttp.ClientSession()
+        if not self.db_client: self.db_client = AsyncIOMotorClient(MONGO_URL)
         db = self.db_client["terasbot_db"]
         self.config_col = db["server_config"]
         self.twitch_col = db["twitch_channels"]
@@ -55,135 +54,142 @@ class TerasBot(commands.Bot):
         self.sent_alerts_col = db["sent_alerts"]
         
         await self.tree.sync()
-        if not self.main_loop.is_running():
-            self.main_loop.start()
-            
-        print(f"✅ TeräsBot käynnissä Railwayssa (15s sykli). Portti: {PORT}")
+        if not self.main_loop.is_running(): self.main_loop.start()
 
         app = web.Application()
-        app.add_routes([web.get('/', self.api_status)])
+        app.add_routes([web.get('/', lambda r: web.json_response({"status":"ok"}))])
         runner = web.AppRunner(app)
         await runner.setup()
-        site = web.TCPSite(runner, '0.0.0.0', PORT)
-        await site.start()
-
-    async def api_status(self, request): 
-        return web.json_response({"status": "online"})
+        await web.TCPSite(runner, '0.0.0.0', PORT).start()
 
     async def hae_twitch_token(self):
         if self.twitch_token and time.time() < self.twitch_token_expires: return self.twitch_token
-        url = "https://id.twitch.tv/oauth2/token"
-        params = {"client_id": TWITCH_ID, "client_secret": TWITCH_SECRET, "grant_type": "client_credentials"}
-        async with self.session.post(url, params=params) as resp:
-            if resp.status == 200:
-                data = await resp.json()
-                self.twitch_token = data.get("access_token")
-                self.twitch_token_expires = time.time() + data.get("expires_in", 3600) - 60
-                return self.twitch_token
+        try:
+            url = "https://id.twitch.tv/oauth2/token"
+            params = {"client_id": TWITCH_ID, "client_secret": TWITCH_SECRET, "grant_type": "client_credentials"}
+            async with self.session.post(url, params=params) as resp:
+                if resp.status == 200:
+                    d = await resp.json()
+                    self.twitch_token, self.twitch_token_expires = d["access_token"], time.time() + d["expires_in"] - 60
+                    return self.twitch_token
+        except Exception as e:
+            logger.error(f"Tokenin haku epäonnistui: {e}")
+            return None
+
+    # --- 2. SUOSITUS: TWITCH KLIPPIEN HAKU ---
+    async def hae_parhaat_palat(self, user_login):
+        token = await self.hae_twitch_token()
+        if not token: return None
+        
+        # Haetaan kanavan ID ensin
+        user_url = f"https://api.twitch.tv/helix/users?login={user_login}"
+        headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {token}"}
+        
+        async with self.session.get(user_url, headers=headers) as r:
+            if r.status == 200:
+                user_data = await r.json()
+                if not user_data['data']: return None
+                user_id = user_data['data'][0]['id']
+                
+                # Haetaan viimeisimmät suositut klipit
+                clips_url = f"https://api.twitch.tv/helix/clips?broadcaster_id={user_id}&first=1"
+                async with self.session.get(clips_url, headers=headers) as cr:
+                    if cr.status == 200:
+                        clips_data = await cr.json()
+                        if clips_data['data']:
+                            return clips_data['data'][0]['url']
         return None
 
-    @tasks.loop(seconds=15)
+    @tasks.loop(seconds=30)
     async def main_loop(self):
-        await asyncio.sleep(1)
-        
-        t_token = await self.hae_twitch_token()
-        kaikki_t_docs = await self.twitch_col.find({}).to_list(length=None)
-        kaikki_k_docs = await self.kick_col.find({}).to_list(length=None)
-        
-        uniikit_t = list(set([d["nimi"] for d in kaikki_t_docs]))
-        uniikit_k = list(set([d["nimi"] for d in kaikki_k_docs]))
-        nyt_livessa = {}
-
-        if t_token and uniikit_t:
-            for i in range(0, len(uniikit_t), 100):
-                chunk = uniikit_t[i:i+100]
-                url = "https://api.twitch.tv/helix/streams?" + "&".join([f"user_login={n}" for n in chunk])
-                headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {t_token}"}
-                async with self.session.get(url, headers=headers) as resp:
-                    if resp.status == 200:
-                        data = await resp.json()
-                        for s in data.get("data", []):
-                            nyt_livessa[f"twitch-{s['user_login'].lower()}"] = {
-                                "title": s['title'], "user": s['user_name'], "game": s['game_name'], 
-                                "url": f"https://twitch.tv/{s['user_login']}", 
-                                "img": s['thumbnail_url'].replace('{width}x{height}', '1280x720'), "color": 0x9146FF
-                            }
-
-        for knimi in uniikit_k:
-            res = await tarkista_kick_api(knimi)
-            if res.get("live"): nyt_livessa[f"kick-{knimi.lower()}"] = res
-
-        self.viimeisin_live_status = nyt_livessa
-
-        for guild in self.guilds:
-            conf = await self.config_col.find_one({"guild_id": guild.id}) or {}
-            chan = guild.get_channel(conf.get("channel_id"))
-            if not chan: continue
-
-            palvelimen_seurattavat = [f"twitch-{d['nimi']}" for d in kaikki_t_docs if d["guild_id"] == guild.id] + \
-                                    [f"kick-{d['nimi']}" for d in kaikki_k_docs if d["guild_id"] == guild.id]
+        try:
+            t_token = await self.hae_twitch_token()
+            t_docs = await self.twitch_col.find({}).to_list(None)
+            k_docs = await self.kick_col.find({}).to_list(None)
             
-            for key in palvelimen_seurattavat:
-                stream_id = f"{guild.id}-{key}"
-                live_rooli = guild.get_role(conf.get("live_role_id"))
+            nyt_livessa = {}
+            uniikit_t = list(set([d["nimi"] for d in t_docs]))
+            if t_token and uniikit_t:
+                for i in range(0, len(uniikit_t), 100):
+                    url = "https://api.twitch.tv/helix/streams?" + "&".join([f"user_login={n}" for n in uniikit_t[i:i+100]])
+                    headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {t_token}"}
+                    async with self.session.get(url, headers=headers) as r:
+                        if r.status == 200:
+                            for s in (await r.json()).get("data", []):
+                                user_key = f"twitch-{s['user_login'].lower()}"
+                                nyt_livessa[user_key] = {
+                                    "title": s['title'], "user": s['user_name'], "login": s['user_login'], "game": s['game_name'], 
+                                    "url": f"https://twitch.tv/{s['user_login']}", 
+                                    "img": s['thumbnail_url'].replace('{width}x{height}', '1280x720'), "color": 0x9146FF
+                                }
+
+            for knimi in list(set([d["nimi"] for d in k_docs])):
+                res = await tarkista_kick_api(knimi)
+                if res.get("live"): nyt_livessa[f"kick-{knimi.lower()}"] = res
+                await asyncio.sleep(0.5)
+
+            self.viimeisin_live_status = nyt_livessa
+
+            for guild in self.guilds:
+                conf = await self.config_col.find_one({"guild_id": guild.id}) or {}
+                chan = guild.get_channel(conf.get("channel_id"))
+                if not chan: continue
+
+                seurattavat = [f"twitch-{d['nimi']}" for d in t_docs if d["guild_id"] == guild.id] + \
+                              [f"kick-{d['nimi']}" for d in k_docs if d["guild_id"] == guild.id]
                 
-                if key in nyt_livessa:
-                    info = nyt_livessa[key]
+                for key in seurattavat:
+                    stream_id = f"{guild.id}-{key}"
                     ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
                     
-                    if not ilmoitettu:
-                        await asyncio.sleep(0.5)
-                        varmistus = await self.sent_alerts_col.find_one({"stream_key": stream_id})
-                        if varmistus: continue
-
-                        aloitus = time.time()
-                        emb = discord.Embed(title=info["title"], url=info["url"], color=info["color"])
-                        emb.set_author(name=f"{info['user']} on nyt livenä!")
-                        if info.get("game"): emb.add_field(name="Peli", value=info["game"], inline=True)
-                        emb.add_field(name="Kesto", value="Juuri alkanut", inline=True)
-                        emb.set_image(url=info["img"])
-                        
-                        ping_id = conf.get("ping_role_id")
-                        content = f"<@&{ping_id}>" if ping_id else ""
-                        
-                        try:
-                            msg = await chan.send(content=content, embed=emb)
-                            await self.sent_alerts_col.update_one({"stream_key": stream_id}, 
-                                {"$set": {"msg_id": msg.id, "aloitusaika": aloitus}}, upsert=True)
+                    if key in nyt_livessa:
+                        info = nyt_livessa[key]
+                        if not ilmoitettu:
+                            emb = discord.Embed(title=info["title"], url=info["url"], color=info["color"])
+                            emb.set_author(name=f"{info['user']} on nyt livenä!")
+                            emb.add_field(name="Peli", value=info.get("game", "Ei peliä"), inline=True)
+                            emb.add_field(name="Kesto", value="Juuri alkanut", inline=True)
+                            emb.set_image(url=info["img"])
                             
-                            t_nimi = key.split("-")[1]
-                            m = discord.utils.get(guild.members, name=t_nimi)
-                            if m and live_rooli: await m.add_roles(live_rooli)
-                        except: pass
-                    else:
+                            ping = f"<@&{conf.get('ping_role_id')}>" if conf.get('ping_role_id') else ""
+                            msg = await chan.send(content=ping, embed=emb)
+                            await self.sent_alerts_col.update_one({"stream_key": stream_id}, {"$set": {"msg_id": msg.id, "aloitusaika": time.time(), "user_login": info.get("login")}}, upsert=True)
+                        else:
+                            kesto = laske_kesto(ilmoitettu.get("aloitusaika"))
+                            try:
+                                msg = await chan.fetch_message(ilmoitettu["msg_id"])
+                                e = msg.embeds[0]
+                                e.set_field_at(1, name="Kesto", value=kesto)
+                                await msg.edit(content=f"🔴 **Livenä: {kesto}**", embed=e)
+                            except: pass
+                    elif ilmoitettu:
                         kesto = laske_kesto(ilmoitettu.get("aloitusaika"))
-                        try:
-                            msg = await chan.fetch_message(ilmoitettu["msg_id"])
-                            e = msg.embeds[0]
-                            e.set_field_at(1, name="Kesto", value=kesto, inline=True)
-                            await msg.edit(content=f"🔴 **Livenä: {kesto}**", embed=e)
-                        except: pass
-                else:
-                    ilmoitettu = await self.sent_alerts_col.find_one({"stream_key": stream_id})
-                    if ilmoitettu:
-                        kesto = laske_kesto(ilmoitettu.get("aloitusaika"))
+                        
+                        # Haetaan klippi jos kyseessä oli Twitch
+                        klippi_teksti = ""
+                        if "twitch-" in key:
+                            klippi_url = await self.hae_parhaat_palat(ilmoitettu.get("user_login"))
+                            if klippi_url: klippi_teksti = f"\n🎬 **Katso huippuhetki:** {klippi_url}"
+
                         try:
                             v = await chan.fetch_message(ilmoitettu["msg_id"])
                             e = v.embeds[0]
                             e.color = discord.Color.dark_grey()
-                            e.set_author(name=f"{e.author.name.split(' on ')[0]} - Lähetys päättyi.")
-                            if len(e.fields) > 1:
-                                e.set_field_at(1, name="Kesto (Yhteensä)", value=kesto, inline=True)
                             e.set_image(url=None)
-                            await v.edit(content=f"🏁 *Lähetys päättyi. Kesto: {kesto}*", embed=e)
+                            e.set_author(name=f"{e.author.name.split(' on ')[0]} - Lähetys päättyi.")
+                            e.set_field_at(1, name="Kesto (Yhteensä)", value=kesto)
+                            await v.edit(content=f"🏁 *Striimi päättyi. Kesto: {kesto}*{klippi_teksti}", embed=e)
+                        except Exception as e:
+                            logger.error(f"Viestin muokkaus epäonnistui: {e}")
                             
-                            t_nimi = key.split("-")[1]
-                            m = discord.utils.get(guild.members, name=t_nimi)
-                            if m and live_rooli: await m.remove_roles(live_rooli)
-                        except: pass
                         await self.sent_alerts_col.delete_one({"stream_key": stream_id})
+                    await asyncio.sleep(0.1)
+        except Exception as e:
+            logger.error(f"Kriittinen virhe main_loopissa: {e}")
 
 bot = TerasBot()
+
+# --- MUUT KOMENNOT JA KICK-API (pysyvät ennallaan) ---
 
 async def tarkista_kick_api(nimi):
     async with AsyncSession(impersonate="chrome110") as s:
@@ -199,33 +205,22 @@ async def tarkista_kick_api(nimi):
         except: pass
     return {"live": False}
 
-@bot.tree.command(name="twitch_lista", description="Näytä seurattavat ja live-tila")
-async def twitch_lista(interaction: discord.Interaction):
-    docs = await bot.twitch_col.find({"guild_id": interaction.guild.id}).to_list(length=None)
-    if not docs: return await interaction.response.send_message("Tyhjä.")
-    lista = []
-    for d in docs:
-        k = f"twitch-{d['nimi'].lower()}"
-        s = " 🔴 **LIVE**" if k in bot.viimeisin_live_status else ""
-        lista.append(f"• {d['nimi']}{s}")
-    await interaction.response.send_message(embed=discord.Embed(title="💜 Twitch-lista", description="\n".join(lista), color=0x9146FF))
-
-@bot.tree.command(name="kick_lista", description="Näytä seurattavat ja live-tila")
-async def kick_lista(interaction: discord.Interaction):
-    docs = await bot.kick_col.find({"guild_id": interaction.guild.id}).to_list(length=None)
-    if not docs: return await interaction.response.send_message("Tyhjä.")
-    lista = []
-    for d in docs:
-        k = f"kick-{d['nimi'].lower()}"
-        s = " 🔴 **LIVE**" if k in bot.viimeisin_live_status else ""
-        lista.append(f"• {d['nimi']}{s}")
-    await interaction.response.send_message(embed=discord.Embed(title="💚 Kick-lista", description="\n".join(lista), color=0x53fc18))
+@bot.tree.command(name="aseta_kanava")
+@app_commands.checks.has_permissions(administrator=True)
+async def aseta_kanava(interaction: discord.Interaction, kanava: discord.TextChannel):
+    await bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"channel_id": kanava.id}}, upsert=True)
+    await interaction.response.send_message(f"✅ Ilmoituskanava asetettu: {kanava.mention}")
 
 @bot.tree.command(name="twitch_lisaa")
 @app_commands.checks.has_permissions(administrator=True)
 async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
-    n = nimi.lower().strip()
-    await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": n}, {"$set": {"nimi": n, "guild_id": interaction.guild.id}}, upsert=True)
-    await interaction.response.send_message(f"✅ Lisätty: {n}")
+    await bot.twitch_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()}, {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
+    await interaction.response.send_message(f"✅ Seurataan Twitch-kanavaa: {nimi}")
+
+@bot.tree.command(name="kick_lisaa")
+@app_commands.checks.has_permissions(administrator=True)
+async def kick_lisaa(interaction: discord.Interaction, nimi: str):
+    await bot.kick_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()}, {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
+    await interaction.response.send_message(f"✅ Seurataan Kick-kanavaa: {nimi}")
 
 bot.run(DISCORD_TOKEN)

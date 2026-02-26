@@ -124,25 +124,10 @@ class TerasBot(commands.Bot):
                     return self.twitch_token
         except: return None
 
-    async def hae_klippi(self, user_login):
-        token = await self.hae_twitch_token()
-        if not token: return None
-        headers = {"Client-ID": TWITCH_ID, "Authorization": "Bearer " + token}
-        try:
-            async with self.session.get(f"https://api.twitch.tv/helix/users?login={user_login}", headers=headers) as r:
-                if r.status == 200:
-                    d = await r.json()
-                    uid = d['data'][0]['id']
-                    async with self.session.get(f"https://api.twitch.tv/helix/clips?broadcaster_id={uid}&first=1", headers=headers) as cr:
-                        if cr.status == 200:
-                            cd = await cr.json()
-                            if cd['data']: return cd['data'][0]['url']
-        except: pass
-        return None
-
     @tasks.loop(seconds=45)
     async def main_loop(self):
         try:
+            await asyncio.sleep(2)
             t_token = await self.hae_twitch_token()
             t_docs = await self.twitch_col.find({}).to_list(None)
             k_docs = await self.kick_col.find({}).to_list(None)
@@ -190,7 +175,7 @@ class TerasBot(commands.Bot):
                             emb.set_image(url=info["img"])
                             p_id = conf.get('ping_role_id')
                             msg = await chan.send(content=f"<@&{p_id}>" if p_id else "", embed=emb)
-                            await self.sent_alerts_col.update_one({"stream_key": stream_id}, {"$set": {"msg_id": msg.id, "aloitusaika": time.time(), "user_login": info.get("login")}}, upsert=True)
+                            await self.sent_alerts_col.update_one({"stream_key": stream_id}, {"$set": {"msg_id": msg.id, "aloitusaika": time.time()}}, upsert=True)
                         else:
                             kesto = laske_kesto(ilmoitettu.get("aloitusaika"))
                             try:
@@ -201,14 +186,13 @@ class TerasBot(commands.Bot):
                             except: pass
                     elif ilmoitettu:
                         kesto = laske_kesto(ilmoitettu.get("aloitusaika"))
-                        klp = await self.hae_klippi(ilmoitettu.get("user_login") or "")
                         try:
                             v = await chan.fetch_message(ilmoitettu["msg_id"])
                             e = v.embeds[0]
                             e.color = discord.Color.dark_grey()
                             e.set_image(url=None)
                             e.set_author(name=f"{e.author.name.split(' on ')[0]} - Loppu.")
-                            await v.edit(content=f"🏁 *Striimi päättyi. Kesto: {kesto}*" + (f"\n🎬 **Klippi:** {klp}" if klp else ""), embed=e)
+                            await v.edit(content=f"🏁 *Striimi päättyi. Kesto: {kesto}*", embed=e)
                         except: pass
                         await self.sent_alerts_col.delete_one({"stream_key": stream_id})
                     await asyncio.sleep(0.1)
@@ -267,13 +251,6 @@ async def twitch_lisaa(interaction: discord.Interaction, nimi: str):
 async def kick_lisaa(interaction: discord.Interaction, nimi: str):
     await bot.kick_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()}, {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
     await interaction.response.send_message(f"✅ Kick lisätty: {nimi}")
-
-@bot.tree.command(name="ohje")
-async def ohje(interaction: discord.Interaction):
-    emb = discord.Embed(title="🤖 Teräsbot Ohjeet", color=0x3498db)
-    emb.add_field(name="Admin", value="`/aseta_kanava`, `/aseta_tervetuloa`, `/aseta_jasenrooli`, `/aseta_striimaajarooli`", inline=False)
-    emb.add_field(name="Seuranta", value="`/twitch_lisaa`, `/kick_lisaa`", inline=False)
-    await interaction.response.send_message(embed=emb)
 
 # --- KÄYNNISTYS ---
 if not DISCORD_TOKEN:

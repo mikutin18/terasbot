@@ -1,0 +1,80 @@
+import discord
+from discord.ext import commands
+from discord import app_commands
+
+class Admin(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+
+    @app_commands.command(name="ohje", description="Näytä botin käyttöohjeet")
+    async def ohje(self, interaction: discord.Interaction):
+        emb = discord.Embed(title="🤖 Teräsbot - Käyttöohjeet", color=0x3498db)
+        emb.description = "Tässä on komennot botin käyttöön. Toimii joka palvelimella erikseen!"
+        emb.add_field(name="⚙️ Asetukset (Admin)", value="`/aseta_kanava`, `/aseta_rooli`, `/aseta_tervetuloa`, `/aseta_jasenrooli`, `/aseta_striimaajarooli`", inline=False)
+        emb.add_field(name="➕ Seuranta", value="`/twitch_lisaa`, `/twitch_massalisaa`, `/kick_lisaa`", inline=False)
+        emb.add_field(name="📋 Hallinta", value="`/twitch_lista`, `/kick_lista`, `/poista`, `/nollaa`", inline=False)
+        emb.add_field(name="🛠️ Testaus", value="`/testaa_tervetuloa`", inline=False)
+        await interaction.response.send_message(embed=emb)
+
+    @app_commands.command(name="aseta_kanava", description="Mihin striimi-ilmoitukset lähetetään")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_kanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"channel_id": kanava.id}}, upsert=True)
+        await interaction.response.send_message(f"✅ Ilmoituskanava asetettu: {kanava.mention}")
+
+    @app_commands.command(name="aseta_tervetuloa", description="Mihin tervetuloviestit lähetetään")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_tervetuloa(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"welcome_channel_id": kanava.id}}, upsert=True)
+        await interaction.response.send_message(f"✅ Tervetulokanava asetettu: {kanava.mention}")
+
+    @app_commands.command(name="aseta_jasenrooli", description="Rooli, jonka Jäsen-nappi antaa")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_jasenrooli(self, interaction: discord.Interaction, rooli: discord.Role):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"member_role_id": rooli.id}}, upsert=True)
+        await interaction.response.send_message(f"✅ Jäsen-rooli asetettu: **{rooli.name}**")
+
+    @app_commands.command(name="aseta_striimaajarooli", description="Rooli, jonka Striimaaja-nappi antaa")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_striimaajarooli(self, interaction: discord.Interaction, rooli: discord.Role):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"streamer_role_id": rooli.id}}, upsert=True)
+        await interaction.response.send_message(f"✅ Striimaaja-rooli asetettu: **{rooli.name}**")
+
+    @app_commands.command(name="twitch_lista", description="Näytä seuratut Twitch-kanavat")
+    async def twitch_lista(self, interaction: discord.Interaction):
+        docs = await self.bot.twitch_col.find({"guild_id": interaction.guild.id}).to_list(None)
+        txt = "\n".join([f"• {d['nimi']}" for d in docs])
+        await interaction.response.send_message(embed=discord.Embed(title="💜 Twitch-lista", description=txt if txt else "Tyhjä", color=0x9146FF))
+
+    @app_commands.command(name="kick_lista", description="Näytä seuratut Kick-kanavat")
+    async def kick_lista(self, interaction: discord.Interaction):
+        docs = await self.bot.kick_col.find({"guild_id": interaction.guild.id}).to_list(None)
+        txt = "\n".join([f"• {d['nimi']}" for d in docs])
+        await interaction.response.send_message(embed=discord.Embed(title="💚 Kick-lista", description=txt if txt else "Tyhjä", color=0x53fc18))
+
+    @app_commands.command(name="poista", description="Poista kanava seurannasta (Twitch/Kick)")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def poista(self, interaction: discord.Interaction, nimi: str):
+        nimi_lower = nimi.lower()
+        await self.bot.twitch_col.delete_one({"guild_id": interaction.guild.id, "nimi": nimi_lower})
+        await self.bot.kick_col.delete_one({"guild_id": interaction.guild.id, "nimi": nimi_lower})
+        await interaction.response.send_message(f"🗑️ Poistettu: {nimi}")
+
+    @app_commands.command(name="nollaa", description="Tyhjennä kaikki tämän palvelimen seuratut kanavat")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def nollaa(self, interaction: discord.Interaction):
+        await self.bot.twitch_col.delete_many({"guild_id": interaction.guild.id})
+        await self.bot.kick_col.delete_many({"guild_id": interaction.guild.id})
+        await interaction.response.send_message("⚠️ Kaikki kanavat nollattu tältä palvelimelta.")
+
+    # --- UUSI TESTIKOMENTO LISÄTTY TÄHÄN ---
+    @app_commands.command(name="testaa_tervetuloa", description="Lähettää testiviestin asetetulle tervetulokanavalle")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_tervetuloa(self, interaction: discord.Interaction):
+        # Tämä huijaa botin luulemaan, että komennon käyttäjä liittyi juuri palvelimelle
+        self.bot.dispatch('member_join', interaction.user)
+        await interaction.response.send_message("✅ Testiviesti laukaistu! Kurkkaa asettamallesi tervetulokanavalle.", ephemeral=True)
+
+# Tämä funktio on pakollinen, jotta main.py osaa ladata tämän tiedoston!
+async def setup(bot):
+    await bot.add_cog(Admin(bot))

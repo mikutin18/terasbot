@@ -2,10 +2,10 @@ import discord
 from discord.ext import commands, tasks
 from discord import app_commands
 import random
+import datetime
 
 # Laajennettu lista päivän kysymyksistä
 KYSYMYKSET = [
-    # Alkuperäiset
     "Ananas pizzaan, kyllä vai ei?",
     "Mikä on kaikkien aikojen paras tarinapeli?",
     "Jos saisit yhden supervoiman, mikä se olisi?",
@@ -18,7 +18,6 @@ KYSYMYKSET = [
     "PC vai konsoli? Miksi?",
     "Mikä on ärsyttävin asia videopeleissä?",
     "Mikä on paras energiajuoma tai limppari?",
-    # Uudet: Pelaaminen
     "Oletko mieluummin loistava yhdessä pelissä vai keskiverto kaikissa peleissä?",
     "Mikä on ensimmäinen videopeli, jota muistat pelanneesi?",
     "Mikä peli on saanut sinut raivoamaan (rage quit) kaikkein pahiten?",
@@ -29,7 +28,6 @@ KYSYMYKSET = [
     "Käytätkö koskaan huijauskoodeja (cheats) yksinpeleissä?",
     "Mikä on kaikkien aikojen yliarvostetuin peli?",
     "Mikä on suosikkihahmosi missään videopelissä?",
-    # Uudet: Ruoka ja Juoma
     "Laitatko leivän päälle ensin juuston vai kinkun?",
     "Mikä on oudoin asia, jota olet koskaan syönyt?",
     "Kahvi vai tee? Vai ei kumpikaan?",
@@ -40,7 +38,6 @@ KYSYMYKSET = [
     "Ketsuppi vai sinappi?",
     "Oletko koskaan syönyt yli 5 euron arvoista hampurilaista? Oliko hintansa väärti?",
     "Mikä on paras pikkupurtava (snack) pelatessa?",
-    # Uudet: Viihde ja Popkulttuuri
     "Kuka on suosikki supersankarisi?",
     "Jos elämästäsi tehtäisiin elokuva, minkä genren elokuva se olisi?",
     "Mikä on maailman paras bändi tai artisti?",
@@ -49,7 +46,6 @@ KYSYMYKSET = [
     "Kuka on kaikkien aikojen paras pahis elokuvissa tai peleissä?",
     "Tähtien Sota vai Taru Sormusten Herrasta?",
     "Mitä sarjaa suosittelisit ihan jokaiselle?",
-    # Uudet: Sekalaiset ja Hauskat
     "Oletko mieluummin aina 10 minuuttia myöhässä vai 20 minuuttia etuajassa?",
     "Jos sinun pitäisi laulaa karaokea pelastaaksesi henkesi, minkä biisin valitsisit?",
     "Oletko aamuvirkku vai yökukkuja?",
@@ -64,10 +60,13 @@ KYSYMYKSET = [
     "Mikä on lempi emojisi?"
 ]
 
+# Asetetaan kello 08:00 Suomen aikaa (06:00 UTC)
+KYSYMYS_AIKA = datetime.time(hour=6, minute=0, tzinfo=datetime.timezone.utc)
+
 class Yhteiso(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Käynnistetään taustasilmukka, joka huutelee kysymyksiä 24h välein
+        # Nyt silmukka käynnistyy taustalla, mutta odottaa aina oikeaa kellonaikaa!
         self.kysymys_loop.start()
 
     def cog_unload(self):
@@ -136,7 +135,8 @@ class Yhteiso(commands.Cog):
         await kanava.send(embed=embed)
         await interaction.response.send_message("✅ Kysymys lähetetty chattiin!", ephemeral=True)
 
-    @tasks.loop(hours=24)
+    # HUOM: Tässä on uusi, kellonaikaan sidottu ajastin! Se korvaa sen vanhan 24h loopin.
+    @tasks.loop(time=KYSYMYS_AIKA)
     async def kysymys_loop(self):
         await self.bot.wait_until_ready()
         

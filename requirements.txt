@@ -1,4 +1,5 @@
 discord.py
-aiohttp
 motor
-dnspython
+aiohttp
+curl_cffi
+python-dotenv

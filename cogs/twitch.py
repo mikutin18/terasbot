@@ -207,7 +207,6 @@ class Twitch(commands.Cog):
     @app_commands.command(name="twitch_lisaa", description="Lisää Twitch-kanava seurantaan (EventSub)")
     @app_commands.checks.has_permissions(administrator=True)
     async def twitch_lisaa(self, interaction: discord.Interaction, nimi: str):
-        # defer() antaa botille enemmän kuin 3 sekuntia aikaa vastata (koska haku voi kestää)
         await interaction.response.defer()
         user_data = await self.hae_twitch_user(nimi.lower())
         if not user_data:
@@ -223,6 +222,55 @@ class Twitch(commands.Cog):
         )
         await self.tilaa_striimi_tapahtumat(t_id)
         await interaction.followup.send(f"✅ **{user_data['display_name']}** lisätty viiveettömään EventSub-seurantaan!")
+
+    @app_commands.command(name="twitch_massalisaa", description="Lisää useita Twitch-kanavia kerralla (erottele välilyönnillä tai pilkulla)")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def twitch_massalisaa(self, interaction: discord.Interaction, nimet: str):
+        # defer() antaa botille lisäaikaa miettiä, koska monen API-haun tekeminen kestää yli 3 sekuntia
+        await interaction.response.defer()
+        
+        # Siivotaan ja pilkotaan käyttäjän antama lista (toimii pilkuilla ja välilyönneillä)
+        kanava_lista = [n.strip() for n in nimet.replace(',', ' ').split() if n.strip()]
+        
+        lisatyt = []
+        epaonnistuneet = []
+        
+        for nimi in kanava_lista:
+            user_data = await self.hae_twitch_user(nimi.lower())
+            if not user_data:
+                epaonnistuneet.append(nimi)
+                continue
+                
+            t_id = user_data["id"]
+            t_login = user_data["login"]
+            
+            # Lisätään tietokantaan
+            await self.bot.twitch_col.update_one(
+                {"guild_id": interaction.guild.id, "nimi": t_login}, 
+                {"$set": {"nimi": t_login, "twitch_id": t_id, "guild_id": interaction.guild.id}}, 
+                upsert=True
+            )
+            
+            # Tilataan viiveetön EventSub tälle kanavalle
+            await self.tilaa_striimi_tapahtumat(t_id)
+            lisatyt.append(user_data['display_name'])
+            
+            # Pieni tauko, ettei Twitchin API suutu roskapostituksesta
+            await asyncio.sleep(0.2)
+            
+        # Rakennetaan hieno vastausviesti tuloksista
+        vastaus = ""
+        if lisatyt:
+            vastaus += f"✅ **Lisätty seurantaan ({len(lisatyt)} kpl):** {', '.join(lisatyt)}\n"
+        if epaonnistuneet:
+            vastaus += f"❌ **Ei löydetty Twitchistä ({len(epaonnistuneet)} kpl):** {', '.join(epaonnistuneet)}"
+            
+        if not vastaus:
+            vastaus = "⚠️ Et antanut yhtään kelvollista nimeä."
+            
+        # Lähetetään tulokset takaisin chattiin
+        await interaction.followup.send(vastaus)
+
 
 async def setup(bot):
     await bot.add_cog(Twitch(bot))

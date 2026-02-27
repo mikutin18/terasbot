@@ -3,4 +3,5 @@ motor
 aiohttp
 curl_cffi
 python-dotenv
-google-generativeai
+google-genai
+

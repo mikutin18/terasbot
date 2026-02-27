@@ -27,8 +27,8 @@ class Twitch(commands.Cog):
         self.twitch_token_expires = 0
         self.eventsub_session_id = None
         self.conduit_id = None
+        self._reconnect_delay = 5  # Aloitetaan 5 sekunnin viiveellä
         
-        # Käynnistetään WebSocket-kuuntelija ja keston päivityssilmukka
         self.ws_task = self.bot.loop.create_task(self.eventsub_websocket_task())
         self.kesto_loop.start()
 
@@ -59,17 +59,14 @@ class Twitch(commands.Cog):
                     return d["data"][0]
         return None
 
-    # --- UUSI CONDUIT JÄRJESTELMÄ ---
     async def hae_tai_luo_conduit(self, token):
         headers = {"Client-ID": TWITCH_ID, "Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-        # 1. Etsitään onko olemassa olevaa Conduitia tälle botille
         async with self.bot.session.get("https://api.twitch.tv/helix/eventsub/conduits", headers=headers) as r:
             if r.status == 200:
                 data = await r.json()
                 if data.get("data"):
                     return data["data"][0]["id"]
                     
-        # 2. Jos ei ole, luodaan uusi putki
         payload = {"shard_count": 1}
         async with self.bot.session.post("https://api.twitch.tv/helix/eventsub/conduits", headers=headers, json=payload) as r:
             if r.status == 200:
@@ -101,19 +98,26 @@ class Twitch(commands.Cog):
                 return False
             return True
 
-    # === TWITCH EVENTSUB WEBSOCKET ===
     async def eventsub_websocket_task(self, url="wss://eventsub.wss.twitch.tv/ws"):
         await self.bot.wait_until_ready()
         
         while not self.bot.is_closed():
             try:
-                # Haetaan tai luodaan Conduit ennen yhdistämistä
                 token = await self.hae_twitch_token()
                 if not self.conduit_id:
                     self.conduit_id = await self.hae_tai_luo_conduit(token)
-                    logger.info(f"Conduit ID haettu: {self.conduit_id}")
+                    if self.conduit_id:
+                        logger.info(f"Conduit ID haettu: {self.conduit_id}")
+                    else:
+                        logger.error("Conduit ID:tä ei saatu, odotetaan...")
+                        await asyncio.sleep(10)
+                        continue
 
                 logger.info("Yhdistetään Twitch EventSubiin (Conduit)...")
+                
+                # Nollataan viive onnistuneen yhdistämisyrityksen alussa
+                self._reconnect_delay = 5 
+                
                 async with self.bot.session.ws_connect(url) as ws:
                     async for msg in ws:
                         if msg.type == aiohttp.WSMsgType.TEXT:
@@ -124,11 +128,12 @@ class Twitch(commands.Cog):
                                 self.eventsub_session_id = data['payload']['session']['id']
                                 logger.info(f"EventSub yhdistetty! Session ID: {self.eventsub_session_id}")
                                 
-                                # Yhdistetään WebSocket Conduit-putkeen
-                                await self.paivita_conduit_shard(token, self.conduit_id, self.eventsub_session_id)
-                                
-                                # Tilataan striimit Conduitiin
-                                await self.tilaa_kaikki_striimit()
+                                onnistui = await self.paivita_conduit_shard(token, self.conduit_id, self.eventsub_session_id)
+                                if onnistui:
+                                    await self.tilaa_kaikki_striimit()
+                                else:
+                                    logger.error("Conduit shardin päivitys epäonnistui. Yhdistetään uudelleen...")
+                                    break # Pakotetaan uusi yhdistäminen
                             
                             elif msg_type == 'session_reconnect':
                                 url = data['payload']['session']['reconnect_url']
@@ -137,7 +142,20 @@ class Twitch(commands.Cog):
 
                             elif msg_type == 'notification':
                                 await self.kasittele_eventsub_ilmoitus(data['payload'])
+                        
+                        elif msg.type in (aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+                             logger.warning(f"WebSocket yhteys katkesi: {msg.data}")
+                             break
 
+            except aiohttp.ClientResponseError as e:
+                if e.status == 429:
+                    # Exponential backoff, jos saadaan 429
+                    logger.error(f"EventSub yhteysvirhe 429 (Too Many Requests). Odotetaan {self._reconnect_delay} sekuntia...")
+                    await asyncio.sleep(self._reconnect_delay)
+                    self._reconnect_delay = min(self._reconnect_delay * 2, 60) # Max odotus 60s
+                else:
+                    logger.error(f"EventSub yhteysvirhe (ClientResponseError): {e}")
+                    await asyncio.sleep(5)
             except Exception as e:
                 logger.error(f"EventSub yhteysvirhe: {e}")
                 await asyncio.sleep(5)
@@ -154,16 +172,18 @@ class Twitch(commands.Cog):
                 "transport": {"method": "conduit", "conduit_id": self.conduit_id}
             }
             async with self.bot.session.post("https://api.twitch.tv/helix/eventsub/subscriptions", headers=headers, json=payload) as r:
-                if r.status not in [202, 409]: # 409 = jo tilattu (OK)
+                if r.status not in [202, 409]: 
                     err = await r.text()
                     logger.error(f"Virhe tilattaessa {tyyppi} ID:lle {twitch_id}. Koodi: {r.status} - {err}")
 
     async def tilaa_kaikki_striimit(self):
         docs = await self.bot.twitch_col.find({}).to_list(None)
         unikit_id = list(set([d.get("twitch_id") for d in docs if d.get("twitch_id")]))
+        
+        # Lisätään pieni viive tilauksien väliin, ettei tule heti 429
         for t_id in unikit_id:
             await self.tilaa_striimi_tapahtumat(t_id)
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(0.5) 
         logger.info(f"Tilattu {len(unikit_id)} Twitch-kanavaa EventSub Conduittiin.")
 
     async def kasittele_eventsub_ilmoitus(self, payload):
@@ -172,6 +192,8 @@ class Twitch(commands.Cog):
         twitch_login = event['broadcaster_user_login']
         twitch_id = event['broadcaster_user_id']
         
+        logger.info(f"TWITCH TUTKA: Saatiin ilmoitus! Tyyppi: {sub_type} | Kanava: {twitch_login}")
+
         seuraajat = await self.bot.twitch_col.find({"twitch_id": twitch_id}).to_list(None)
         if not seuraajat: return
 
@@ -198,7 +220,14 @@ class Twitch(commands.Cog):
                 conf = await self.bot.config_col.find_one({"guild_id": guild_id}) or {}
                 guild = self.bot.get_guild(guild_id)
                 if not guild: continue
-                chan = guild.get_channel(conf.get("channel_id"))
+                
+                # HUOM: Varmistetaan, että ilmoituskanava on asetettu!
+                channel_id = conf.get("channel_id")
+                if not channel_id:
+                    logger.warning(f"Kanavaa ei ole asetettu Twitch-ilmoituksille palvelimella {guild.name}")
+                    continue
+
+                chan = guild.get_channel(channel_id)
                 
                 if chan:
                     emb = discord.Embed(title=info["title"], url=info["url"], color=info["color"])
@@ -302,7 +331,7 @@ class Twitch(commands.Cog):
             
             await self.tilaa_striimi_tapahtumat(t_id)
             lisatyt.append(user_data['display_name'])
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(0.5) # Lisätty viivettä myös tähän!
             
         vastaus = ""
         if lisatyt:
@@ -314,6 +343,18 @@ class Twitch(commands.Cog):
             vastaus = "⚠️ Et antanut yhtään kelvollista nimeä."
             
         await interaction.followup.send(vastaus)
+
+    # LISÄTTY PUUTTUVA KOMENTO KANAVAN ASETTAMISEEN!
+    @app_commands.command(name="aseta_twitch_kanava", description="Aseta kanava, jonne Twitch-ilmoitukset lähetetään")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_twitch_kanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"channel_id": kanava.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Twitch-livelinkit lähetetään jatkossa kanavalle {kanava.mention}!", ephemeral=True)
+
 
 async def setup(bot):
     await bot.add_cog(Twitch(bot))

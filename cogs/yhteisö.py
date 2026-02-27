@@ -3,8 +3,9 @@ from discord.ext import commands, tasks
 from discord import app_commands
 import random
 
-# Tässä on lista päivän kysymyksistä. Voit lisätä näitä lainausmerkeissä pilkulla erotettuna!
+# Laajennettu lista päivän kysymyksistä
 KYSYMYKSET = [
+    # Alkuperäiset
     "Ananas pizzaan, kyllä vai ei?",
     "Mikä on kaikkien aikojen paras tarinapeli?",
     "Jos saisit yhden supervoiman, mikä se olisi?",
@@ -16,7 +17,51 @@ KYSYMYKSET = [
     "Mikä on lempiruokasi?",
     "PC vai konsoli? Miksi?",
     "Mikä on ärsyttävin asia videopeleissä?",
-    "Mikä on paras energiajuoma tai limppari?"
+    "Mikä on paras energiajuoma tai limppari?",
+    # Uudet: Pelaaminen
+    "Oletko mieluummin loistava yhdessä pelissä vai keskiverto kaikissa peleissä?",
+    "Mikä on ensimmäinen videopeli, jota muistat pelanneesi?",
+    "Mikä peli on saanut sinut raivoamaan (rage quit) kaikkein pahiten?",
+    "Mikä on paras pelin soundtrack (musiikki) ikinä?",
+    "Jos voisit siirtyä asumaan minkä tahansa videopelin maailmaan, minkä valitsisit?",
+    "Pelaatko mieluummin yksinpelejä vai moninpelejä?",
+    "Mikä on noloin tapa, jolla olet kuollut videopelissä?",
+    "Käytätkö koskaan huijauskoodeja (cheats) yksinpeleissä?",
+    "Mikä on kaikkien aikojen yliarvostetuin peli?",
+    "Mikä on suosikkihahmosi missään videopelissä?",
+    # Uudet: Ruoka ja Juoma
+    "Laitatko leivän päälle ensin juuston vai kinkun?",
+    "Mikä on oudoin asia, jota olet koskaan syönyt?",
+    "Kahvi vai tee? Vai ei kumpikaan?",
+    "Minkä roskaruokaketjun ruoka on parasta?",
+    "Jos saisit syödä loppuelämäsi vain kolmea ruokaa, mitkä ne olisivat?",
+    "Suklaa vai salmiakki?",
+    "Minkä ruoan laittamista vihaat eniten?",
+    "Ketsuppi vai sinappi?",
+    "Oletko koskaan syönyt yli 5 euron arvoista hampurilaista? Oliko hintansa väärti?",
+    "Mikä on paras pikkupurtava (snack) pelatessa?",
+    # Uudet: Viihde ja Popkulttuuri
+    "Kuka on suosikki supersankarisi?",
+    "Jos elämästäsi tehtäisiin elokuva, minkä genren elokuva se olisi?",
+    "Mikä on maailman paras bändi tai artisti?",
+    "Katsotko sarjoja yksi jakso kerrallaan vai koko kauden putkeen (binge)?",
+    "Mikä on pelottavin elokuva, jonka olet nähnyt?",
+    "Kuka on kaikkien aikojen paras pahis elokuvissa tai peleissä?",
+    "Tähtien Sota vai Taru Sormusten Herrasta?",
+    "Mitä sarjaa suosittelisit ihan jokaiselle?",
+    # Uudet: Sekalaiset ja Hauskat
+    "Oletko mieluummin aina 10 minuuttia myöhässä vai 20 minuuttia etuajassa?",
+    "Jos sinun pitäisi laulaa karaokea pelastaaksesi henkesi, minkä biisin valitsisit?",
+    "Oletko aamuvirkku vai yökukkuja?",
+    "Mikä on huonoin neuvo, jonka olet koskaan saanut?",
+    "Minkä uuden taidon haluaisit oppia yhdessä yössä?",
+    "Jos voisit matkustaa ajassa, menisitkö menneisyyteen vai tulevaisuuteen?",
+    "Mikä on paras vitsi, jonka tiedät?",
+    "Talvi vai kesä?",
+    "Jos olisit eläin, mikä eläin olisit?",
+    "Minkä turhan tiedon tai faktan muistat aina?",
+    "Uskotko avaruusolioihin?",
+    "Mikä on lempi emojisi?"
 ]
 
 class Yhteiso(commands.Cog):
@@ -43,7 +88,6 @@ class Yhteiso(commands.Cog):
 
     @app_commands.command(name="ehdota", description="Ehdota jotain uutta yhteisölle tai striimiin!")
     async def ehdota(self, interaction: discord.Interaction, ehdotus: str):
-        # Etsitään tietokannasta, minne kanavalle ehdotukset pitäisi laittaa
         conf = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
         if not conf or not conf.get("ehdotus_channel_id"):
             return await interaction.response.send_message("❌ Ylläpito ei ole vielä asettanut ehdotuskanavaa (`/aseta_ehdotuskanava`).", ephemeral=True)
@@ -52,19 +96,15 @@ class Yhteiso(commands.Cog):
         if not kanava:
             return await interaction.response.send_message("❌ Ehdotuskanavaa ei löytynyt.", ephemeral=True)
 
-        # Rakennetaan hieno laatikko ehdotukselle
         embed = discord.Embed(title="💡 Uusi ehdotus!", description=f"**{ehdotus}**", color=discord.Color.gold())
         embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url if interaction.user.display_avatar else None)
         embed.set_footer(text="Mitä mieltä olet? Äänestä alta!")
 
-        # Vastataan ehdottajalle salaisesti (ephemeral), että homma onnistui
         await interaction.response.send_message("✅ Ehdotuksesi on lähetetty! Kiitos!", ephemeral=True)
 
-        # Lähetetään itse ehdotus kanavalle ja lisätään äänestysnapit (reaktiot)
         msg = await kanava.send(embed=embed)
         await msg.add_reaction("👍")
         await msg.add_reaction("👎")
-
 
     # ==========================================
     # ❓ 2. PÄIVÄN KYSYMYS
@@ -90,14 +130,12 @@ class Yhteiso(commands.Cog):
         if not kanava:
             return await interaction.response.send_message("❌ Kysymyskanavaa ei löytynyt.", ephemeral=True)
 
-        # Valitaan listasta satunnainen kysymys
         kysymys = random.choice(KYSYMYKSET)
         embed = discord.Embed(title="❓ Päivän Kysymys!", description=f"**{kysymys}**", color=discord.Color.blue())
         
         await kanava.send(embed=embed)
         await interaction.response.send_message("✅ Kysymys lähetetty chattiin!", ephemeral=True)
 
-    # Tämä rulla pyörii automaattisesti taustalla kerran vuorokaudessa
     @tasks.loop(hours=24)
     async def kysymys_loop(self):
         await self.bot.wait_until_ready()
@@ -105,7 +143,6 @@ class Yhteiso(commands.Cog):
         kysymys = random.choice(KYSYMYKSET)
         embed = discord.Embed(title="❓ Päivän Kysymys!", description=f"**{kysymys}**", color=discord.Color.blue())
 
-        # Etsitään tietokannasta kaikki palvelimet, joilla on kysymyskanava asetettuna
         cursor = self.bot.config_col.find({"kysymys_channel_id": {"$exists": True}})
         configs = await cursor.to_list(length=100)
         
@@ -120,7 +157,7 @@ class Yhteiso(commands.Cog):
                     try:
                         await kanava.send(embed=embed)
                     except discord.Forbidden:
-                        pass # Botilla ei ole oikeuksia puhua tällä kanavalla
+                        pass
 
 async def setup(bot):
     await bot.add_cog(Yhteiso(bot))

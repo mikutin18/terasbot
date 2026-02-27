@@ -27,7 +27,7 @@ class Twitch(commands.Cog):
         self.twitch_token_expires = 0
         self.eventsub_session_id = None
         self.conduit_id = None
-        self._reconnect_delay = 5  # Aloitetaan 5 sekunnin viiveellä
+        self._reconnect_delay = 5
         
         self.ws_task = self.bot.loop.create_task(self.eventsub_websocket_task())
         self.kesto_loop.start()
@@ -114,8 +114,6 @@ class Twitch(commands.Cog):
                         continue
 
                 logger.info("Yhdistetään Twitch EventSubiin (Conduit)...")
-                
-                # Nollataan viive onnistuneen yhdistämisyrityksen alussa
                 self._reconnect_delay = 5 
                 
                 async with self.bot.session.ws_connect(url) as ws:
@@ -133,7 +131,7 @@ class Twitch(commands.Cog):
                                     await self.tilaa_kaikki_striimit()
                                 else:
                                     logger.error("Conduit shardin päivitys epäonnistui. Yhdistetään uudelleen...")
-                                    break # Pakotetaan uusi yhdistäminen
+                                    break
                             
                             elif msg_type == 'session_reconnect':
                                 url = data['payload']['session']['reconnect_url']
@@ -149,10 +147,9 @@ class Twitch(commands.Cog):
 
             except aiohttp.ClientResponseError as e:
                 if e.status == 429:
-                    # Exponential backoff, jos saadaan 429
-                    logger.error(f"EventSub yhteysvirhe 429 (Too Many Requests). Odotetaan {self._reconnect_delay} sekuntia...")
+                    logger.error(f"EventSub yhteysvirhe 429. Odotetaan {self._reconnect_delay} sekuntia...")
                     await asyncio.sleep(self._reconnect_delay)
-                    self._reconnect_delay = min(self._reconnect_delay * 2, 60) # Max odotus 60s
+                    self._reconnect_delay = min(self._reconnect_delay * 2, 60)
                 else:
                     logger.error(f"EventSub yhteysvirhe (ClientResponseError): {e}")
                     await asyncio.sleep(5)
@@ -180,7 +177,6 @@ class Twitch(commands.Cog):
         docs = await self.bot.twitch_col.find({}).to_list(None)
         unikit_id = list(set([d.get("twitch_id") for d in docs if d.get("twitch_id")]))
         
-        # Lisätään pieni viive tilauksien väliin, ettei tule heti 429
         for t_id in unikit_id:
             await self.tilaa_striimi_tapahtumat(t_id)
             await asyncio.sleep(0.5) 
@@ -221,7 +217,6 @@ class Twitch(commands.Cog):
                 guild = self.bot.get_guild(guild_id)
                 if not guild: continue
                 
-                # HUOM: Varmistetaan, että ilmoituskanava on asetettu!
                 channel_id = conf.get("channel_id")
                 if not channel_id:
                     logger.warning(f"Kanavaa ei ole asetettu Twitch-ilmoituksille palvelimella {guild.name}")
@@ -280,7 +275,7 @@ class Twitch(commands.Cog):
                 except: pass
                 await asyncio.sleep(0.1)
         except Exception as e:
-            logger.error(f"Virhe kesto_loopissa: {e}")
+            pass
 
     @kesto_loop.before_loop
     async def before_kesto_loop(self):
@@ -331,7 +326,7 @@ class Twitch(commands.Cog):
             
             await self.tilaa_striimi_tapahtumat(t_id)
             lisatyt.append(user_data['display_name'])
-            await asyncio.sleep(0.5) # Lisätty viivettä myös tähän!
+            await asyncio.sleep(0.5)
             
         vastaus = ""
         if lisatyt:
@@ -344,7 +339,6 @@ class Twitch(commands.Cog):
             
         await interaction.followup.send(vastaus)
 
-    # LISÄTTY PUUTTUVA KOMENTO KANAVAN ASETTAMISEEN!
     @app_commands.command(name="aseta_twitch_kanava", description="Aseta kanava, jonne Twitch-ilmoitukset lähetetään")
     @app_commands.checks.has_permissions(administrator=True)
     async def aseta_twitch_kanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
@@ -353,8 +347,7 @@ class Twitch(commands.Cog):
             {"$set": {"channel_id": kanava.id}},
             upsert=True
         )
-        await interaction.response.send_message(f"✅ Twitch-livelinkit lähetetään jatkossa kanavalle {kanava.mention}!", ephemeral=True)
-
+        await interaction.response.send_message(f"✅ Twitch-ilmoitukset ohjataan nyt kanavalle {kanava.mention}!", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Twitch(bot))

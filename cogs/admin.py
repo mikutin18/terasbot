@@ -1,4 +1,69 @@
-import discord
+@app_commands.command(name="ohje", description="📖 Näytä botin KAIKKI käyttöohjeet ja komennot")
+    async def ohje(self, interaction: discord.Interaction):
+        embed = discord.Embed(
+            title="🤖 TeräsBot - Täydellinen Ohjekirja",
+            description="Tässä on kattava listaus kaikista botin ominaisuuksista. Kaikki komennot alkavat vinoviivalla `/`.",
+            color=discord.Color.blue()
+        )
+        
+        # 🛡️ YLLÄPITO & MODEROINTI
+        embed.add_field(
+            name="🛡️ Ylläpito & Moderointi",
+            value=(
+                "`/tyhjenna [määrä]` - Poista viestejä kanavalta\n"
+                "`/jaahy [jäsen] [aika]` - Laita käyttäjä aikalisälle\n"
+                "`/potki [jäsen]` - Poista käyttäjä palvelimelta\n"
+                "`/tila` - Botin tekniset tiedot ja viive 📊"
+            ),
+            inline=False
+        )
+        
+        # 🎥 STRIIMI-ILMOITUKSET (TWITCH & KICK)
+        embed.add_field(
+            name="🎥 Striimi-ilmoitukset",
+            value=(
+                "`/twitch_lisaa [nimi]` - Lisää Twitch-kanava seurantaan\n"
+                "`/twitch_massalisaa [nimet]` - Lisää monta kanavaa kerralla\n"
+                "`/rooli_seurantaan [rooli]` - Lisää koko roolin väki seurantaan 🚀\n"
+                "`/kick_lisaa [nimi]` - Lisää Kick-kanava seurantaan\n"
+                "`/twitch_lista` & `/kick_lista` - Näytä seurattavat kanavat\n"
+                "`/poista [nimi]` - Lopeta kanavan seuranta (Twitch/Kick)\n"
+                "`/nollaa` - Tyhjennä kaikki seurantalistat ⚠️"
+            ),
+            inline=False
+        )
+        
+        # ⚙️ ADMIN-ASETUKSET & AUTOMAATIO
+        embed.add_field(
+            name="⚙️ Admin-asetukset & Automaatio",
+            value=(
+                "`/aseta_tervetuloa [kanava]` - Kanava tervetulokuville\n"
+                "`/aseta_kanava [kanava]` - Kanava striimi-ilmoituksille\n"
+                "`/aseta_jasenrooli [rooli]` - Rooli Jäsen-napista\n"
+                "`/aseta_striimaajarooli [rooli]` - Rooli Striimaaja-napista\n"
+                "`/massaroolitus [tyyppi]` - Anna rooli kaikille jäsenille ⚡\n"
+                "`/roolilista [rooli]` - Listaa kaikki tietyn roolin omaavat\n"
+                "`/testaa_tervetuloa` - Testaa tervetulokuvaa ja nappeja"
+            ),
+            inline=False
+        )
+        
+        # 🛠️ YHTEISÖ & VIIHDE
+        embed.add_field(
+            name="🛠️ Yhteisö & Viihde",
+            value=(
+                "`/tikettipaneeli` - Luo viesti tuki-tikettien avaamiseen 🎫\n"
+                "`/kysely [kysymys]` - Luo interaktiivinen äänestys 📊\n"
+                "`/vankila [@jäsen]` - Heitä joku tyrmään meemikuvan kera! 🚔\n"
+                "**Tekoäly-Assistentti** - Tägää @TeräsBot ja kysy mitä vain! 🧠"
+            ),
+            inline=False
+        )
+        
+        embed.set_footer(text="TeräsBot • Pysyy pystyssä koodilla ja kofeiinilla ⚡")
+        embed.set_thumbnail(url=self.bot.user.display_avatar.url)
+        
+        await interaction.response.send_message(embed=embed)import discord
 from discord.ext import commands
 from discord import app_commands
 
@@ -96,3 +161,4 @@ class Admin(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Admin(bot))
+

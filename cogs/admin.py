@@ -32,10 +32,10 @@ class Admin(commands.Cog):
             value=(
                 "`/twitch_lisaa [nimi]` - Lisää yksi Twitch-kanava\n"
                 "`/twitch_massalisaa [nimet]` - Lisää monta kerralla\n"
+                "`/rooli_seurantaan [rooli]` - Lisää koko rooli seurantaan 🚀\n"
                 "`/kick_lisaa [nimi]` - Lisää Kick-kanava seurantaan\n"
                 "`/twitch_lista` / `/kick_lista` - Näytä ketä seurataan\n"
-                "`/poista [nimi]` - Lopeta kanavan seuranta\n"
-                "`/nollaa` - Tyhjennä kaikki seurannat"
+                "`/poista [nimi]` - Lopeta kanavan seuranta"
             ),
             inline=False
         )
@@ -47,7 +47,7 @@ class Admin(commands.Cog):
                 "`/kysely [kysymys]` - Luo tyylikäs äänestys 📊\n"
                 "`/vankila [@kaveri]` - Heitä joku tyrmään! 🚔\n"
                 "`/tikettipaneeli` - Luo asiakaspalvelun avausviesti 🎫\n"
-                "**Tervetulokuvat** - Botti piirtää kuvat automaattisesti!"
+                "**Tervetulokuvat** - Botti piirtää kuvat nappeineen automaattisesti!"
             ),
             inline=False
         )
@@ -59,7 +59,9 @@ class Admin(commands.Cog):
                 "`/aseta_tervetuloa [kanava]` - Valitse tervetulokanava\n"
                 "`/aseta_jasenrooli [rooli]` - Rooli Jäsen-napista\n"
                 "`/aseta_striimaajarooli [rooli]` - Rooli Striimaaja-napista\n"
-                "`/testaa_tervetuloa` - Kokeile uutta tervetulokuvaa ✨"
+                "`/massaroolitus [tyyppi]` - Anna rooli kaikille kerralla ⚡\n"
+                "`/roolilista [rooli]` - Näytä kaikki roolin omaavat jäsenet\n"
+                "`/testaa_tervetuloa` - Kokeile tervetulokuvaa ✨"
             ),
             inline=False
         )
@@ -87,6 +89,23 @@ class Admin(commands.Cog):
         
         await interaction.followup.send(embed=embed)
 
+    @app_commands.command(name="rooli_seurantaan", description="Lisää valitun roolin jäsenet Twitch-seurantaan")
+    @app_commands.describe(rooli="Valitse rooli, jonka jäsenet lisätään seurantaan")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def rooli_seurantaan(self, interaction: discord.Interaction, rooli: discord.Role):
+        await interaction.response.defer(ephemeral=True)
+        lisatty = 0
+        jo_listalla = 0
+        for member in rooli.members:
+            nimi_lower = member.name.lower()
+            exists = await self.bot.twitch_col.find_one({"guild_id": interaction.guild.id, "nimi": nimi_lower})
+            if not exists:
+                await self.bot.twitch_col.insert_one({"guild_id": interaction.guild.id, "nimi": nimi_lower, "lisatty_by": interaction.user.name})
+                lisatty += 1
+            else:
+                jo_listalla += 1
+        await interaction.followup.send(f"✅ Valmis! Tarkistettu rooli **{rooli.name}**.\n• Lisätty uusia: **{lisatty}**\n• Oli jo listalla: **{jo_listalla}**")
+
     @app_commands.command(name="aseta_tervetuloa", description="Mihin tervetuloviestit lähetetään")
     @app_commands.checks.has_permissions(administrator=True)
     async def aseta_tervetuloa(self, interaction: discord.Interaction, kanava: discord.TextChannel):
@@ -104,6 +123,40 @@ class Admin(commands.Cog):
     async def aseta_striimaajarooli(self, interaction: discord.Interaction, rooli: discord.Role):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"streamer_role_id": rooli.id}}, upsert=True)
         await interaction.response.send_message(f"✅ Striimaaja-rooli asetettu: **{rooli.name}**")
+
+    @app_commands.command(name="massaroolitus", description="Anna asetettu rooli kaikille jäsenille kerralla")
+    @app_commands.describe(rooli_tyyppi="Valitse kumpi rooli jaetaan kaikille")
+    @app_commands.choices(rooli_tyyppi=[
+        app_commands.Choice(name="Jäsen", value="member_role_id"),
+        app_commands.Choice(name="Striimaaja", value="streamer_role_id")
+    ])
+    @app_commands.checks.has_permissions(administrator=True)
+    async def massaroolitus(self, interaction: discord.Interaction, rooli_tyyppi: app_commands.Choice[str]):
+        await interaction.response.defer(ephemeral=True)
+        config = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
+        if not config or rooli_tyyppi.value not in config:
+            return await interaction.followup.send(f"❌ Roolia **{rooli_tyyppi.name}** ei ole vielä asetettu!")
+        rooli = interaction.guild.get_role(int(config[rooli_tyyppi.value]))
+        if not rooli: return await interaction.followup.send(f"❌ Roolia ei löytynyt.")
+        laskuri = 0
+        for member in interaction.guild.members:
+            if not member.bot and rooli not in member.roles:
+                try:
+                    await member.add_roles(rooli)
+                    laskuri += 1
+                except: continue
+        await interaction.followup.send(f"✅ Annettiin **{rooli.name}** yhteensä **{laskuri}** jäsenelle.")
+
+    @app_commands.command(name="roolilista", description="Näytä lista kaikista jäsenistä, joilla on tietty rooli")
+    async def roolilista(self, interaction: discord.Interaction, rooli: discord.Role):
+        await interaction.response.defer(ephemeral=True)
+        jasenet = [m.mention for m in rooli.members]
+        if not jasenet: return await interaction.followup.send("Tyhjä lista.")
+        txt = ", ".join(jasenet)
+        if len(txt) > 1024: txt = txt[:1020] + "..."
+        embed = discord.Embed(title=f"Rooli: {rooli.name}", description=f"Yhteensä **{len(jasenet)}**", color=rooli.color)
+        embed.add_field(name="Jäsenet", value=txt)
+        await interaction.followup.send(embed=embed)
 
     @app_commands.command(name="twitch_lista", description="Näytä seuratut Twitch-kanavat")
     async def twitch_lista(self, interaction: discord.Interaction):
@@ -131,6 +184,12 @@ class Admin(commands.Cog):
         await self.bot.twitch_col.delete_many({"guild_id": interaction.guild.id})
         await self.bot.kick_col.delete_many({"guild_id": interaction.guild.id})
         await interaction.response.send_message("⚠️ Kaikki kanavat nollattu.")
+
+    @app_commands.command(name="testaa_tervetuloa", description="Testaa tervetulokuvaa")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_tervetuloa(self, interaction: discord.Interaction):
+        self.bot.dispatch('member_join', interaction.user)
+        await interaction.response.send_message("✅ Testiviesti laukaistu!", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Admin(bot))

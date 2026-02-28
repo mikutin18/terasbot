@@ -1,74 +1,76 @@
 import discord
 from discord.ext import commands
-import logging
-
-logger = logging.getLogger('terasbot')
-
-class WelcomeView(discord.ui.View):
-    def __init__(self):
-        # timeout=None on tärkeä, jotta napit kuuntelevat painalluksia ikuisesti
-        super().__init__(timeout=None)
-
-    @discord.ui.button(label="Ota Jäsen-rooli ✨", style=discord.ButtonStyle.green, custom_id="role_member")
-    async def member_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Haetaan rooli tietokannasta VASTA kun nappia painetaan
-        conf = await interaction.client.config_col.find_one({"guild_id": interaction.guild.id})
-        if not conf or not conf.get("member_role_id"):
-            return await interaction.response.send_message("❌ Jäsen-roolia ei ole määritetty (/aseta_jasenrooli).", ephemeral=True)
-        
-        role = interaction.guild.get_role(conf["member_role_id"])
-        if not role: return await interaction.response.send_message("❌ Roolia ei löydy palvelimelta.", ephemeral=True)
-        
-        if role in interaction.user.roles:
-            await interaction.user.remove_roles(role)
-            await interaction.response.send_message(f"✅ Rooli **{role.name}** poistettu.", ephemeral=True)
-        else:
-            await interaction.user.add_roles(role)
-            await interaction.response.send_message(f"✅ Sinulle on annettu rooli: **{role.name}**!", ephemeral=True)
-
-    @discord.ui.button(label="Ota Striimaaja-rooli 🎥", style=discord.ButtonStyle.blurple, custom_id="role_streamer")
-    async def streamer_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        conf = await interaction.client.config_col.find_one({"guild_id": interaction.guild.id})
-        if not conf or not conf.get("streamer_role_id"):
-            return await interaction.response.send_message("❌ Striimaaja-roolia ei ole määritetty (/aseta_striimaajarooli).", ephemeral=True)
-        
-        role = interaction.guild.get_role(conf["streamer_role_id"])
-        if not role: return await interaction.response.send_message("❌ Roolia ei löydy palvelimelta.", ephemeral=True)
-        
-        if role in interaction.user.roles:
-            await interaction.user.remove_roles(role)
-            await interaction.response.send_message(f"✅ Rooli **{role.name}** poistettu.", ephemeral=True)
-        else:
-            await interaction.user.add_roles(role)
-            await interaction.response.send_message(f"✅ Sinulle on annettu rooli: **{role.name}**!", ephemeral=True)
-
+from PIL import Image, ImageDraw, ImageFont
+import io
 
 class Welcome(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Tämä rivi varmistaa, että napit jatkavat toimintaansa botin sammutuksen/päivityksen jälkeen
-        self.bot.add_view(WelcomeView())
 
     @commands.Cog.listener()
     async def on_member_join(self, member):
-        conf = await self.bot.config_col.find_one({"guild_id": member.guild.id})
-        if conf and conf.get("welcome_channel_id"):
-            chan = member.guild.get_channel(conf["welcome_channel_id"])
-            if chan:
-                embed = discord.Embed(
-                    title=f"👋 Tervetuloa, {member.name}!",
-                    description=f"Kiva saada sinut mukaan **{member.guild.name}** -palvelimelle! ✨\n\nOlet palvelimen **{member.guild.member_count}.** jäsen.",
-                    color=0x3498db,
-                    timestamp=discord.utils.utcnow()
-                )
-                if member.display_avatar:
-                    embed.set_thumbnail(url=member.display_avatar.url)
-                
-                view = WelcomeView()
-                try: 
-                    await chan.send(content=member.mention, embed=embed, view=view)
-                except Exception as e: 
-                    logger.error(f"Virhe tervetuloviestin lähetyksessä: {e}")
+        # Haetaan asetukset tietokannasta
+        config = await self.bot.config_col.find_one({"guild_id": member.guild.id})
+        
+        if not config or "welcome_channel_id" not in config:
+            return
+
+        kanava = member.guild.get_channel(config["welcome_channel_id"])
+        if not kanava:
+            return
+
+        try:
+            # 1. Luodaan tyhjä tausta (1000x400) tummalla liukuvärillä
+            width, height = 1000, 400
+            base = Image.new('RGBA', (width, height), (20, 20, 25, 255))
+            draw = ImageDraw.Draw(base)
+            
+            # Piirretään yksinkertainen tyylikäs suorakulmio reunaan
+            draw.rectangle([0, 0, 30, height], fill=(45, 85, 255, 255))
+
+            # 2. Ladataan käyttäjän profiilikuva
+            avatar_bytes = await member.display_avatar.replace(size=256, format="png").read()
+            avatar_img = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
+            avatar_img = avatar_img.resize((200, 200))
+
+            # Tehdään profiilikuvasta pyöreä
+            mask = Image.new("L", avatar_img.size, 0)
+            mask_draw = ImageDraw.Draw(mask)
+            mask_draw.ellipse((0, 0, 200, 200), fill=255)
+            
+            # Lätkäistään profiilikuva taustaan
+            base.paste(avatar_img, (100, 100), mask=mask)
+
+            # 3. Kirjoitetaan tekstit
+            # Käytetään perusfonttia, jotta ei tule virheitä tiedostojen kanssa
+            draw.text((350, 130), "TERVETULOA", fill=(45, 85, 255, 255))
+            draw.text((350, 180), f"{member.name.upper()}", fill="white")
+            draw.text((350, 240), "OSAKSI TERÄSTUPAA!", fill="gray")
+
+            # 4. Tallennetaan ja lähetetään
+            output = io.BytesIO()
+            base.save(output, format="PNG")
+            output.seek(0)
+            
+            tiedosto = discord.File(output, filename="tervetuloa.png")
+            embed = discord.Embed(
+                title=f"👋 Tervetuloa, {member.display_name}!",
+                description=f"Hienoa saada sinut mukaan palvelimelle!",
+                color=0x2d55ff
+            )
+            embed.set_image(url="attachment://tervetuloa.png")
+            
+            await kanava.send(file=tiedosto, embed=embed)
+
+        except Exception as e:
+            print(f"Virhe: {e}")
+            await kanava.send(f"👋 Tervetuloa {member.mention}!")
+
+        # Annetaan automaattinen rooli, jos se on asetettu
+        if "member_role_id" in config:
+            rooli = member.guild.get_role(config["member_role_id"])
+            if rooli:
+                await member.add_roles(rooli)
 
 async def setup(bot):
     await bot.add_cog(Welcome(bot))

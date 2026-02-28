@@ -7,6 +7,115 @@ import logging
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 
+# --- LOKITUS ---
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger('terasbot')
+
+load_dotenv()
+
+# --- ASETUKSET ---
+DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
+MONGO_URL = os.getenv("MONGO_URL")
+PORT = int(os.getenv("PORT", 8080))
+TWITCH_CLIENT_ID = os.getenv("TWITCH_ID") # Huom: Railway-muuttujasi nimi
+TWITCH_CLIENT_SECRET = os.getenv("TWITCH_SECRET")
+APP_URL = os.getenv("APP_URL") # Lisää tämä Railway-muuttujiin!
+
+class TerasBot(commands.AutoShardedBot):
+    def __init__(self):
+        intents = discord.Intents.default()
+        intents.message_content = True
+        intents.members = True
+        super().__init__(command_prefix="!", intents=intents, help_command=None)
+        self.session = None
+        self.db_client = None
+        self.twitch_token = None
+
+    async def get_twitch_token(self):
+        """Hakee Access Tokenin Twitchiltä."""
+        url = f"https://id.twitch.tv/oauth2/token?client_id={TWITCH_CLIENT_ID}&client_secret={TWITCH_CLIENT_SECRET}&grant_type=client_credentials"
+        async with self.session.post(url) as resp:
+            data = await resp.json()
+            self.twitch_token = data.get("access_token")
+
+    async def subscribe_twitch(self, user_id):
+        """Tilaa Live ja Offline tapahtumat Twitchiltä EventSubin kautta."""
+        if not self.twitch_token: await self.get_twitch_token()
+        
+        headers = {
+            "Client-ID": TWITCH_CLIENT_ID,
+            "Authorization": f"Bearer {self.twitch_token}",
+            "Content-Type": "application/json"
+        }
+        
+        for sub_type in ["stream.online", "stream.offline"]:
+            payload = {
+                "type": sub_type,
+                "version": "1",
+                "condition": {"broadcaster_user_id": str(user_id)},
+                "transport": {
+                    "method": "webhook",
+                    "callback": f"{APP_URL}/callback",
+                    "secret": "terastupa_secret_123"
+                }
+            }
+            await self.session.post("https://api.twitch.tv/helix/eventsub/subscriptions", json=payload, headers=headers)
+
+    async def setup_hook(self):
+        if self.session is None: self.session = aiohttp.ClientSession()
+        if self.db_client is None: self.db_client = AsyncIOMotorClient(MONGO_URL)
+        
+        db = self.db_client["terasbot_db"]
+        self.config_col = db["server_config"]
+        self.twitch_col = db["twitch_channels"]
+        self.kick_col = db["kick_channels"]
+        self.sent_alerts_col = db["sent_alerts"]
+        
+        # Ladataan rattaat
+        if os.path.exists('./cogs'):
+            for filename in os.listdir('./cogs'):
+                if filename.endswith('.py'):
+                    await self.load_extension(f'cogs.{filename[:-3]}')
+
+        await self.tree.sync()
+
+        # Web-palvelin ilmoituksia varten
+        app = web.Application()
+        app.add_routes([
+            web.get('/', lambda r: web.json_response({"status": "online"})),
+            web.post('/callback', self.twitch_webhook)
+        ])
+        runner = web.AppRunner(app)
+        await runner.setup()
+        await web.TCPSite(runner, '0.0.0.0', PORT).start()
+
+    async def twitch_webhook(self, request):
+        data = await request.json()
+        if "challenge" in data: return web.Response(text=data["challenge"])
+
+        event = data.get("event", {})
+        sub_type = data.get("subscription", {}).get("type")
+        user_id = event.get("broadcaster_user_id")
+
+        twitch_cog = self.get_cog("Twitch")
+        if twitch_cog:
+            if sub_type == "stream.online":
+                await twitch_cog.send_live_notification(event)
+            elif sub_type == "stream.offline":
+                await twitch_cog.remove_offline_notification(user_id)
+
+        return web.Response(status=200)
+
+bot = TerasBot()
+bot.run(DISCORD_TOKEN)import os
+import discord
+from discord.ext import commands
+import aiohttp
+from aiohttp import web
+import logging
+from motor.motor_asyncio import AsyncIOMotorClient
+from dotenv import load_dotenv
+
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('terasbot')
 load_dotenv()
@@ -307,4 +416,5 @@ if __name__ == "__main__":
     else:
 
         bot.run(DISCORD_TOKEN)
+
 

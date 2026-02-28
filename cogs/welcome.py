@@ -1,5 +1,6 @@
 import discord
 from discord.ext import commands
+from discord import app_commands
 from PIL import Image, ImageDraw, ImageFont
 import io
 
@@ -9,54 +10,73 @@ class Welcome(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member):
-        # Haetaan konfiguraatio tietokannasta
+        """Laukeaa automaattisesti kun uusi jäsen liittyy"""
+        await self.send_welcome_message(member)
+
+    @app_commands.command(name="testaa_tervetuloa", description="Testaa tervetuloilmoitusta")
+    async def testaa_tervetuloa(self, interaction: discord.Interaction):
+        """Komenton jolla voit testata ilmoitusta itseesi"""
+        await interaction.response.send_message("Testataan tervetuloilmoitusta...", ephemeral=True)
+        await self.send_welcome_message(interaction.user)
+
+    async def send_welcome_message(self, member):
+        # 1. Haetaan konfiguraatio tietokannasta
         config = await self.bot.config_col.find_one({"guild_id": member.guild.id})
         
         if not config or "welcome_channel_id" not in config:
+            print(f"DEBUG: Tervetulokanavaa ei ole asetettu palvelimelle {member.guild.name}")
             return
 
-        # Varmistetaan että ID on int, muuten get_channel palauttaa None
+        # Varmistetaan että ID on int
         channel_id = int(config["welcome_channel_id"])
         kanava = member.guild.get_channel(channel_id)
         
         if not kanava:
-            print(f"Virhe: Kanavaa ID:llä {channel_id} ei löytynyt.")
             return
 
         try:
-            # Luodaan moderni tumma tausta
+            # 2. Luodaan kuva (1000x400)
             width, height = 1000, 400
             base = Image.new('RGBA', (width, height), (25, 25, 30, 255))
             draw = ImageDraw.Draw(base)
             
-            # Ladataan fontit (Varmista että nämä löytyvät järjestelmästäsi tai käytä oletusta)
+            # Fonttien hallinta (Skaalataan oletusfonttia jos tiedostoa ei löydy)
             try:
-                # Windows: "arial.ttf", Linux: "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+                # Kokeillaan ensin ttf-tiedostoja
                 font_iso = ImageFont.truetype("arial.ttf", 60)
-                font_nimi = ImageFont.truetype("arial.ttf", 80)
+                font_nimi = ImageFont.truetype("arial.ttf", 85)
                 font_pieni = ImageFont.truetype("arial.ttf", 40)
-            except:
-                font_iso = font_nimi = font_pieni = ImageFont.load_default()
+            except Exception:
+                # Jos ttf-tiedostoa ei ole, käytetään Pillow 10+ koko-ominaisuutta
+                font_iso = ImageFont.load_default(size=60)
+                font_nimi = ImageFont.load_default(size=85)
+                font_pieni = ImageFont.load_default(size=40)
 
-            # Koristeellinen sininen palkki
+            # Koristeellinen sininen sivupalkki
             draw.rectangle([0, 0, 40, height], fill=(45, 85, 255, 255))
 
-            # Haetaan ja pyöristetään profiilikuva
+            # 3. Haetaan ja pyöristetään profiilikuva
             avatar_bytes = await member.display_avatar.replace(size=256, format="png").read()
             avatar_img = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
-            avatar_img = avatar_img.resize((220, 220))
+            avatar_img = avatar_img.resize((240, 240))
 
             mask = Image.new("L", avatar_img.size, 0)
             mask_draw = ImageDraw.Draw(mask)
-            mask_draw.ellipse((0, 0, 220, 220), fill=255)
+            mask_draw.ellipse((0, 0, 240, 240), fill=255)
             
-            base.paste(avatar_img, (100, 90), mask=mask)
+            base.paste(avatar_img, (80, 80), mask=mask)
 
-            # Kirjoitetaan tekstit oikeilla fonteilla
+            # 4. Kirjoitetaan tekstit
+            # Otsikko
             draw.text((360, 80), "TERVETULOA", font=font_iso, fill=(45, 85, 255, 255))
-            draw.text((360, 160), f"{member.name.upper()}", font=font_nimi, fill="white")
-            draw.text((360, 260), "OSAKSI TERÄSTUPAA!", font=font_pieni, fill="gray")
+            # Käyttäjänimi (Lyhennetään jos liian pitkä)
+            name_text = member.name.upper()
+            if len(name_text) > 15: name_text = name_text[:12] + "..."
+            draw.text((360, 160), name_text, font=font_nimi, fill="white")
+            # Tervetuloteksti
+            draw.text((360, 270), "OSAKSI TERÄSTUPAA!", font=font_pieni, fill="gray")
 
+            # 5. Valmistellaan ja lähetetään tiedosto
             output = io.BytesIO()
             base.save(output, format="PNG")
             output.seek(0)
@@ -72,10 +92,10 @@ class Welcome(commands.Cog):
             await kanava.send(file=tiedosto, embed=embed)
 
         except Exception as e:
-            print(f"Virhe kuvan luonnissa: {e}")
-            await kanava.send(f"👋 Tervetuloa {member.mention}! (Kuvan lataus epäonnistui)")
+            print(f"VIRHE TERVETULOKUVASSA: {e}")
+            await kanava.send(f"👋 Tervetuloa {member.mention}! (Kuvan luonti epäonnistui, mutta tervetuloa silti!)")
 
-        # Automaattinen rooli
+        # 6. Automaattinen rooli (jos konfiguroitu)
         if "member_role_id" in config:
             rooli_id = int(config["member_role_id"])
             rooli = member.guild.get_role(rooli_id)
@@ -83,7 +103,7 @@ class Welcome(commands.Cog):
                 try:
                     await member.add_roles(rooli)
                 except discord.Forbidden:
-                    print("Botilla ei ole oikeuksia antaa roolia.")
+                    print(f"DEBUG: Botilla ei ole oikeuksia antaa roolia palvelimella {member.guild.name}")
 
 async def setup(bot):
     await bot.add_cog(Welcome(bot))

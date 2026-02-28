@@ -61,7 +61,7 @@ class Admin(commands.Cog):
                 "`/aseta_striimaajarooli [rooli]` - Rooli Striimaaja-napista\n"
                 "`/massaroolitus [tyyppi]` - Anna rooli kaikille kerralla ⚡\n"
                 "`/roolilista [rooli]` - Näytä kaikki roolin omaavat jäsenet\n"
-                "`/testaa_tervetuloa` - Kokeile tervetulokuvaa ✨"
+                "`/testaa_tervetuloa` - Kokeile uutta tervetulokuvaa ✨"
             ),
             inline=False
         )
@@ -100,7 +100,11 @@ class Admin(commands.Cog):
             nimi_lower = member.name.lower()
             exists = await self.bot.twitch_col.find_one({"guild_id": interaction.guild.id, "nimi": nimi_lower})
             if not exists:
-                await self.bot.twitch_col.insert_one({"guild_id": interaction.guild.id, "nimi": nimi_lower, "lisatty_by": interaction.user.name})
+                await self.bot.twitch_col.insert_one({
+                    "guild_id": interaction.guild.id, 
+                    "nimi": nimi_lower, 
+                    "lisatty_by": interaction.user.name
+                })
                 lisatty += 1
             else:
                 jo_listalla += 1

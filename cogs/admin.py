@@ -48,7 +48,8 @@ class Admin(commands.Cog):
                 "`/aseta_tervetuloa` • Valitse tervetulokanava\n"
                 "`/aseta_jasenrooli` • Määritä jäsen-nappi\n"
                 "`/aseta_striimaajarooli` • Määritä striimaaja-nappi\n"
-                "`/massaroolitus` • Anna rooli kaikille ⚡"
+                "`/massaroolitus` • Anna rooli kaikille ⚡\n"
+                "`/testaa_tervetuloa` • Testaa tervetuloviestiä ✅"
             ),
             inline=False
         )
@@ -152,6 +153,13 @@ class Admin(commands.Cog):
         await self.bot.twitch_col.delete_many({"guild_id": interaction.guild.id})
         await self.bot.kick_col.delete_many({"guild_id": interaction.guild.id})
         await interaction.response.send_message("⚠️ Kaikki seurannat nollattu tältä palvelimelta.")
+
+    @app_commands.command(name="testaa_tervetuloa", description="✅ Testaa tervetulokuvaa ja nappeja")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_tervetuloa(self, interaction: discord.Interaction):
+        """Laukaisee on_member_join -tapahtuman manuaalisesti testausta varten."""
+        self.bot.dispatch('member_join', interaction.user)
+        await interaction.response.send_message("🚀 Testiviesti laukaistu! Tarkista tervetulokanava.", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Admin(bot))

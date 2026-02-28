@@ -35,7 +35,7 @@ class Admin(commands.Cog):
         
         embed.add_field(
             name="🛠️ Yhteisö & Työkalut",
-            value="`/kysely [kysymys]` - Luo tyylikäs äänestys chattiin\n`/testaa_tervetuloa` - Testaa tervetuloviestin ulkoasua\n**Tiketit** - Botti hoitaa asiakaspalvelutiketit omalla kanavallaan automaattisesti.",
+            value="`/kysely [kysymys]` - Luo tyylikäs äänestys chattiin\n`/vankila [@kaveri]` - Heitä kaveri virtuaalityrmään! 🚔\n`/testaa_tervetuloa` - Testaa tervetuloviestin ulkoasua\n**Tiketit** - Botti hoitaa asiakaspalvelutiketit omalla kanavallaan.",
             inline=False
         )
         

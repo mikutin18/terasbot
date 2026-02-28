@@ -6,21 +6,42 @@ class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="ohje", description="Näytä botin käyttöohjeet")
+    @app_commands.command(name="ohje", description="📖 Näytä botin kaikki käyttöohjeet ja komennot")
     async def ohje(self, interaction: discord.Interaction):
-        emb = discord.Embed(title="🤖 Teräsbot - Käyttöohjeet", color=0x3498db)
-        emb.description = "Tässä on komennot botin käyttöön. Toimii joka palvelimella erikseen!"
-        emb.add_field(name="⚙️ Asetukset (Admin)", value="`/aseta_kanava`, `/aseta_rooli`, `/aseta_tervetuloa`, `/aseta_jasenrooli`, `/aseta_striimaajarooli`", inline=False)
-        emb.add_field(name="➕ Seuranta", value="`/twitch_lisaa`, `/twitch_massalisaa`, `/kick_lisaa`", inline=False)
-        emb.add_field(name="📋 Hallinta", value="`/twitch_lista`, `/kick_lista`, `/poista`, `/nollaa`", inline=False)
-        emb.add_field(name="🛠️ Testaus", value="`/testaa_tervetuloa`", inline=False)
-        await interaction.response.send_message(embed=emb)
-
-    @app_commands.command(name="aseta_kanava", description="Mihin striimi-ilmoitukset lähetetään")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def aseta_kanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"channel_id": kanava.id}}, upsert=True)
-        await interaction.response.send_message(f"✅ Ilmoituskanava asetettu: {kanava.mention}")
+        # Uusi, paljon hienompi ohje-embed!
+        embed = discord.Embed(
+            title="🤖 TeräsBot - Ohjekirja",
+            description="Tässä on listaus botin nykyisistä ominaisuuksista ja komennoista!\nKaikki komennot aloitetaan vinoviivalla `/`.",
+            color=discord.Color.dark_theme()
+        )
+        
+        embed.add_field(
+            name="🛡️ Moderointi (Ylläpito)",
+            value="`/tyhjenna [määrä]` - Siivoa chatista viestejä\n`/jaahy [jäsen]` - Laita käyttäjä jäähylle\n`/potki [jäsen]` - Poista käyttäjä palvelimelta",
+            inline=False
+        )
+        
+        embed.add_field(
+            name="⚙️ Asetukset (Admin)",
+            value="`/aseta_tervetuloa` - Mihin tervetuloviestit menevät\n`/aseta_jasenrooli` - Rooli jonka Jäsen-nappi antaa\n`/aseta_striimaajarooli` - Rooli jonka Striimaaja-nappi antaa",
+            inline=False
+        )
+        
+        embed.add_field(
+            name="🎥 Striimi-ilmoitukset",
+            value="`/twitch_lisaa` / `/twitch_massalisaa` - Lisää Twitch-seuranta\n`/kick_lisaa` - Lisää Kick-seuranta\n`/twitch_lista` / `/kick_lista` - Näytä ketä seurataan\n`/poista` / `/nollaa` - Poista seurantoja",
+            inline=False
+        )
+        
+        embed.add_field(
+            name="🛠️ Yhteisö & Työkalut",
+            value="`/testaa_tervetuloa` - Testaa tervetuloviestin ulkoasua\n**Tiketit** - Botti hoitaa asiakaspalvelutiketit omalla kanavallaan automaattisesti.",
+            inline=False
+        )
+        
+        embed.set_footer(text="TeräsBot • Pysyy hereillä puhtaalla kofeiinilla ⚡")
+        
+        await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="aseta_tervetuloa", description="Mihin tervetuloviestit lähetetään")
     @app_commands.checks.has_permissions(administrator=True)
@@ -67,14 +88,11 @@ class Admin(commands.Cog):
         await self.bot.kick_col.delete_many({"guild_id": interaction.guild.id})
         await interaction.response.send_message("⚠️ Kaikki kanavat nollattu tältä palvelimelta.")
 
-    # --- UUSI TESTIKOMENTO LISÄTTY TÄHÄN ---
     @app_commands.command(name="testaa_tervetuloa", description="Lähettää testiviestin asetetulle tervetulokanavalle")
     @app_commands.checks.has_permissions(administrator=True)
     async def testaa_tervetuloa(self, interaction: discord.Interaction):
-        # Tämä huijaa botin luulemaan, että komennon käyttäjä liittyi juuri palvelimelle
         self.bot.dispatch('member_join', interaction.user)
         await interaction.response.send_message("✅ Testiviesti laukaistu! Kurkkaa asettamallesi tervetulokanavalle.", ephemeral=True)
 
-# Tämä funktio on pakollinen, jotta main.py osaa ladata tämän tiedoston!
 async def setup(bot):
     await bot.add_cog(Admin(bot))

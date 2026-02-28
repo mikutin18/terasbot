@@ -1,8 +1,21 @@
-@app_commands.command(name="testaa_tervetuloa", description="Testaa tervetuloilmoitusta")
+import discord
+from discord.ext import commands
+from discord import app_commands
+from PIL import Image, ImageDraw, ImageFont
+import io
+import os
+
+class Welcome(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member):
+        await self.send_welcome_message(member)
+
+    @app_commands.command(name="testaa_tervetuloa", description="Testaa tervetuloilmoitusta")
     async def testaa_tervetuloa(self, interaction: discord.Interaction):
-        # 1. Vastataan heti, jotta Discord ei katkaise yhteyttä (estää "ei vastannut" virheen)
         await interaction.response.defer(ephemeral=True)
-        
         try:
             await self.send_welcome_message(interaction.user)
             await interaction.followup.send("Tervetuloilmoitus lähetetty!")
@@ -19,27 +32,22 @@
             return
 
         try:
-            # Luodaan pohja
             width, height = 1000, 400
             base = Image.new('RGBA', (width, height), (25, 25, 30, 255))
             draw = ImageDraw.Draw(base)
             
-            # FONTTI: Käytetään juuri sitä nimeä, joka näkyy GitHub-kuvassasi (ARIAL.TTF)
-            # Tarkistetaan molemmat varmuuden vuoksi
+            # Valitaan fonttitiedosto (GitHubissasi se on ARIAL.TTF)
             font_file = "ARIAL.TTF" if os.path.exists("ARIAL.TTF") else "arial.ttf"
             
             try:
-                # Jos fontti löytyy, käytetään sitä isolla koolla
                 font_iso = ImageFont.truetype(font_file, 60)
                 font_nimi = ImageFont.truetype(font_file, 100)
                 font_pieni = ImageFont.truetype(font_file, 40)
             except:
-                # Varajärjestelmä
                 font_iso = ImageFont.load_default(size=60)
                 font_nimi = ImageFont.load_default(size=100)
                 font_pieni = ImageFont.load_default(size=40)
 
-            # --- Piirtäminen (kuten aiemmin) ---
             draw.rectangle([0, 0, 40, height], fill=(45, 85, 255, 255))
 
             avatar_bytes = await member.display_avatar.replace(size=256, format="png").read()
@@ -74,4 +82,7 @@
             await kanava.send(file=tiedosto, embed=embed)
 
         except Exception as e:
-            print(f"KRIITTINEN VIRHE: {e}")
+            print(f"Virhe tervetuloviestissä: {e}")
+
+async def setup(bot):
+    await bot.add_cog(Welcome(bot))

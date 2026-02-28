@@ -1,22 +1,13 @@
-import discord
-from discord.ext import commands
-from discord import app_commands
-from PIL import Image, ImageDraw, ImageFont
-import io
-import os
-
-class Welcome(commands.Cog):
-    def __init__(self, bot):
-        self.bot = bot
-
-    @commands.Cog.listener()
-    async def on_member_join(self, member):
-        await self.send_welcome_message(member)
-
-    @app_commands.command(name="testaa_tervetuloa", description="Testaa tervetuloilmoitusta")
+@app_commands.command(name="testaa_tervetuloa", description="Testaa tervetuloilmoitusta")
     async def testaa_tervetuloa(self, interaction: discord.Interaction):
-        await interaction.response.send_message("Testataan tervetuloilmoitusta...", ephemeral=True)
-        await self.send_welcome_message(interaction.user)
+        # 1. Vastataan heti, jotta Discord ei katkaise yhteyttä (estää "ei vastannut" virheen)
+        await interaction.response.defer(ephemeral=True)
+        
+        try:
+            await self.send_welcome_message(interaction.user)
+            await interaction.followup.send("Tervetuloilmoitus lähetetty!")
+        except Exception as e:
+            await interaction.followup.send(f"Virhe tapahtui: {e}")
 
     async def send_welcome_message(self, member):
         config = await self.bot.config_col.find_one({"guild_id": member.guild.id})
@@ -28,27 +19,29 @@ class Welcome(commands.Cog):
             return
 
         try:
-            # Luodaan tausta
+            # Luodaan pohja
             width, height = 1000, 400
             base = Image.new('RGBA', (width, height), (25, 25, 30, 255))
             draw = ImageDraw.Draw(base)
             
-            # FONTTIEN LATAUS (Huomioitu isoin kirjaimin nimetyt tiedostot)
-            font_path = "ARIAL.TTF" if os.path.exists("ARIAL.TTF") else "arial.ttf"
+            # FONTTI: Käytetään juuri sitä nimeä, joka näkyy GitHub-kuvassasi (ARIAL.TTF)
+            # Tarkistetaan molemmat varmuuden vuoksi
+            font_file = "ARIAL.TTF" if os.path.exists("ARIAL.TTF") else "arial.ttf"
             
             try:
-                font_iso = ImageFont.truetype(font_path, 60)
-                font_nimi = ImageFont.truetype(font_path, 100) # Tehty vielä isommaksi!
-                font_pieni = ImageFont.truetype(font_path, 40)
+                # Jos fontti löytyy, käytetään sitä isolla koolla
+                font_iso = ImageFont.truetype(font_file, 60)
+                font_nimi = ImageFont.truetype(font_file, 100)
+                font_pieni = ImageFont.truetype(font_file, 40)
             except:
+                # Varajärjestelmä
                 font_iso = ImageFont.load_default(size=60)
                 font_nimi = ImageFont.load_default(size=100)
                 font_pieni = ImageFont.load_default(size=40)
 
-            # Tyylikäs sininen palkki vasemmassa reunassa
+            # --- Piirtäminen (kuten aiemmin) ---
             draw.rectangle([0, 0, 40, height], fill=(45, 85, 255, 255))
 
-            # Profiilikuvan haku ja pyöristys
             avatar_bytes = await member.display_avatar.replace(size=256, format="png").read()
             avatar_img = Image.open(io.BytesIO(avatar_bytes)).convert("RGBA")
             avatar_img = avatar_img.resize((260, 260))
@@ -58,18 +51,14 @@ class Welcome(commands.Cog):
             mask_draw.ellipse((0, 0, 260, 260), fill=255)
             base.paste(avatar_img, (80, 70), mask=mask)
 
-            # TEKSTIT (Säädetty koordinaatit kohdalleen)
             draw.text((380, 80), "TERVETULOA", font=font_iso, fill=(45, 85, 255, 255))
             
-            # Käyttäjänimi (Valkoinen ja erittäin iso)
             name_text = member.name.upper()
             if len(name_text) > 12: name_text = name_text[:10] + ".."
             draw.text((380, 150), name_text, font=font_nimi, fill="white")
             
-            # Alaotsikko
             draw.text((380, 280), "OSAKSI TERÄSTUPAA!", font=font_pieni, fill="gray")
 
-            # Kuvan valmistelu lähetykseen
             output = io.BytesIO()
             base.save(output, format="PNG")
             output.seek(0)
@@ -85,8 +74,4 @@ class Welcome(commands.Cog):
             await kanava.send(file=tiedosto, embed=embed)
 
         except Exception as e:
-            print(f"Virhe: {e}")
-            await kanava.send(f"👋 Tervetuloa {member.mention}!")
-
-async def setup(bot):
-    await bot.add_cog(Welcome(bot))
+            print(f"KRIITTINEN VIRHE: {e}")

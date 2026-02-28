@@ -132,11 +132,5 @@ class Admin(commands.Cog):
         await self.bot.kick_col.delete_many({"guild_id": interaction.guild.id})
         await interaction.response.send_message("⚠️ Kaikki kanavat nollattu.")
 
-    @app_commands.command(name="testaa_tervetuloa", description="Testaa tervetulokuvaa")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def testaa_tervetuloa(self, interaction: discord.Interaction):
-        self.bot.dispatch('member_join', interaction.user)
-        await interaction.response.send_message("✅ Testiviesti laukaistu!", ephemeral=True)
-
 async def setup(bot):
     await bot.add_cog(Admin(bot))

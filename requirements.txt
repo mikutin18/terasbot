@@ -1,10 +1,6 @@
-discord.py>=2.3.2
-motor>=3.3.1
-aiohttp>=3.9.0
-python-dotenv>=1.0.0
-Pillow>=10.0.0discord.py
+discord.py
 motor
+dnspython
 aiohttp
-curl_cffi
 python-dotenv
-Pillow>=10.0.0
+Pillow

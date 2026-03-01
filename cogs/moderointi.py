@@ -10,6 +10,7 @@ class Moderointi(commands.Cog):
 
     # === TYHJENNYS ===
     @app_commands.command(name="tyhjenna", description="🧹 Siivoa kanavalta jopa 100 viestiä kerralla")
+    @app_commands.describe(maara="Poistettavien viestien määrä (1-100)")
     @app_commands.checks.has_permissions(manage_messages=True)
     @app_commands.checks.bot_has_permissions(manage_messages=True)
     async def tyhjenna(self, interaction: discord.Interaction, maara: int):
@@ -26,6 +27,7 @@ class Moderointi(commands.Cog):
 
     # === JÄÄHY (TIMEOUT) ===
     @app_commands.command(name="jaahy", description="⏱️ Laita jäsen jäähylle (Timeout)")
+    @app_commands.describe(jasen="Käyttäjä jolle annetaan jäähy", minuutit="Jäähyn kesto minuutteina", syy="Jäähyn syy")
     @app_commands.checks.has_permissions(moderate_members=True)
     @app_commands.checks.bot_has_permissions(moderate_members=True)
     async def jaahy(self, interaction: discord.Interaction, jasen: discord.Member, minuutit: int, syy: str = "Ei syytä annettu"):
@@ -45,6 +47,7 @@ class Moderointi(commands.Cog):
 
     # === POTKUT (KICK) ===
     @app_commands.command(name="potki", description="👢 Anna jäsenelle kenkää palvelimelta")
+    @app_commands.describe(jasen="Käyttäjä joka potkitaan", syy="Potkujen syy")
     @app_commands.checks.has_permissions(kick_members=True)
     @app_commands.checks.bot_has_permissions(kick_members=True)
     async def potki(self, interaction: discord.Interaction, jasen: discord.Member, syy: str = "Ei syytä annettu"):
@@ -59,6 +62,7 @@ class Moderointi(commands.Cog):
 
     # === BANNAUS (BAN) ===
     @app_commands.command(name="banni", description="🔨 Porttikielto palvelimelle")
+    @app_commands.describe(jasen="Käyttäjä joka bännätään", syy="Bännien syy", poista_viestit_paivilta="Kuinka monen päivän viestit poistetaan (0-7)")
     @app_commands.checks.has_permissions(ban_members=True)
     @app_commands.checks.bot_has_permissions(ban_members=True)
     async def banni(self, interaction: discord.Interaction, jasen: discord.Member, syy: str = "Ei syytä annettu", poista_viestit_paivilta: int = 0):
@@ -76,6 +80,7 @@ class Moderointi(commands.Cog):
 
     # === BANNIEN POISTO (UNBAN) ===
     @app_commands.command(name="unban", description="🔓 Poista porttikielto ID:llä")
+    @app_commands.describe(kayttaja_id="Käyttäjän ID numero")
     @app_commands.checks.has_permissions(ban_members=True)
     @app_commands.checks.bot_has_permissions(ban_members=True)
     async def unban(self, interaction: discord.Interaction, kayttaja_id: str):

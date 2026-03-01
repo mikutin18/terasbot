@@ -1,115 +1,72 @@
-import os
 import discord
 from discord.ext import commands
-from discord import app_commands
+import os
 import aiohttp
-import asyncio
-import logging
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 
-# 1. Loggaus ja ympäristömuuttujat
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger('terasbot')
+# Ladataan ympäristömuuttujat (.env tiedostosta)
 load_dotenv()
 
-DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
-MONGO_URL = os.getenv("MONGO_URL")
-
-class TerasBot(commands.AutoShardedBot):
+class TerasBot(commands.Bot):
     def __init__(self):
-        # Tarvitaan members-intent tervetuloviesteihin ja roolien hakuun
+        # Määritetään tarvittavat oikeudet (Intents)
         intents = discord.Intents.default()
-        intents.message_content = True
-        intents.members = True 
+        intents.members = True          # Tarvitaan tervetuloviestiin
+        intents.message_content = True  # Tarvitaan komentojen lukemiseen
+        intents.presences = True        # Tarvitaan striimitilan seurantaan
         
-        super().__init__(command_prefix="!", intents=intents, help_command=None)
+        super().__init__(
+            command_prefix="!", 
+            intents=intents,
+            help_command=None
+        )
         
-        # Alustetaan muuttujat, jotka täytetään setup_hookissa
+        # Tietokantayhteys (MongoDB)
+        self.mongo = AsyncIOMotorClient(os.getenv("MONGO_URI"))
+        self.db = self.mongo["terasbot_db"]
+        self.config_col = self.db["config"]
+        self.twitch_col = self.db["twitch_seuranta"]
+        
+        # HTTP-sessio API-hakuja varten
         self.session = None
-        self.db_client = None
-        self.config_col = None
-        self.twitch_col = None
-        self.sent_alerts_col = None
 
     async def setup_hook(self):
-        """Botin alustustoiminnot ennen käynnistystä."""
+        """Suoritetaan kerran botin käynnistyessä."""
+        self.session = aiohttp.ClientSession()
         
-        # AIOHTTP-sessio API-kutsuja varten
-        if self.session is None:
-            self.session = aiohttp.ClientSession()
-
-        # MongoDB-yhteys
-        if self.db_client is None:
-            self.db_client = AsyncIOMotorClient(MONGO_URL)
-            db = self.db_client["terasbot_db"]
-            
-            # Määritetään kokoelmat botin alle, jotta Cogs pääsevät niihin käsiksi
-            self.config_col = db["server_config"]
-            self.twitch_col = db["twitch_channels"]
-            self.sent_alerts_col = db["sent_alerts"]
-            logger.info("✅ Tietokantayhteys luotu.")
-
-        # Ladataan laajennukset (Cogs)
-        await self.load_cogs()
-
-    async def load_cogs(self):
-        """Lataa kaikki .py tiedostot cogs-kansiosta."""
-        cogs_dir = './cogs'
-        if not os.path.exists(cogs_dir):
-            os.makedirs(cogs_dir)
-            logger.warning("📁 Luotiin puuttuva 'cogs' kansio.")
-            return
-
-        for filename in os.listdir(cogs_dir):
-            if filename.endswith('.py'):
+        # 1. Ladataan kaikki moduulit cogs-kansioista automaattisesti
+        for filename in os.listdir("./cogs"):
+            if filename.endswith(".py"):
                 try:
-                    await self.load_extension(f'cogs.{filename[:-3]}')
-                    logger.info(f"📦 Ladattu: {filename}")
+                    await self.load_extension(f"cogs.{filename[:-3]}")
+                    print(f"✅ Ladattu moduuli: {filename}")
                 except Exception as e:
-                    logger.error(f"❌ Virhe ladattaessa {filename}: {e}")
+                    print(f"❌ Virhe ladattaessa {filename}: {e}")
+
+        # 2. Rekisteröidään tervetuloviestin napit (Persistent View)
+        # Tuodaan luokka Welcome-moduulista
+        from cogs.welcome import RooliValinta
+        self.add_view(RooliValinta())
 
     async def on_ready(self):
-        logger.info(f"🤖 Kirjauduttu sisään: {self.user} (ID: {self.user.id})")
+        """Botti on linjoilla."""
+        # Synkronoidaan Slash-komennot Discordiin
+        await self.tree.sync()
         
-        # Synkronoidaan slash-komennot automaattisesti käynnistyksessä
-        try:
-            synced = await self.tree.sync()
-            logger.info(f"⚡ Synkronoitu {len(synced)} slash-komentoa.")
-        except Exception as e:
-            logger.error(f"❌ Slash-synkronointi epäonnistui: {e}")
+        print(f"--- TERÄSBOT ON VALMIS ---")
+        print(f"Käyttäjä: {self.user}")
+        print(f"ID: {self.user.id}")
+        print(f"Ping: {round(self.latency * 1000)}ms")
+        print("---------------------------")
 
     async def close(self):
-        """Suljetaan sessiot siististi sammutuksessa."""
+        """Suljetaan sessiot siististi."""
+        await super().close()
         if self.session:
             await self.session.close()
-        if self.db_client:
-            self.db_client.close()
-        await super().close()
 
-# Luodaan botti-instanssi
-bot = TerasBot()
-
-# --- Globaalit komennot (jotka eivät ole Cogeissa) ---
-
-@bot.tree.command(name="ping", description="Tarkista botin viive")
-async def ping(interaction: discord.Interaction):
-    latency = round(bot.latency * 1000)
-    await interaction.response.send_message(f"🏓 Pong! Viive: `{latency}ms`", ephemeral=True)
-
-@bot.tree.command(name="sync", description="Pakota komentojen synkronointi (Vain Admin)")
-@app_commands.checks.has_permissions(administrator=True)
-async def sync_command(interaction: discord.Interaction):
-    await interaction.response.defer(ephemeral=True)
-    try:
-        synced = await bot.tree.sync()
-        await interaction.followup.send(f"✅ Synkronoitu {len(synced)} komentoa!", ephemeral=True)
-    except Exception as e:
-        await interaction.followup.send(f"❌ Virhe: {e}", ephemeral=True)
-
-# Käynnistys
+# Käynnistetään botti
 if __name__ == "__main__":
-    if not DISCORD_TOKEN:
-        logger.critical("❌ DISCORD_TOKEN puuttuu ympäristömuuttujista!")
-    else:
-        bot.run(DISCORD_TOKEN)
+    bot = TerasBot()
+    bot.run(os.getenv("DISCORD_TOKEN"))

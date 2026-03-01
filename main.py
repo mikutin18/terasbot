@@ -5,68 +5,43 @@ import aiohttp
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 
-# Ladataan ympäristömuuttujat (.env tiedostosta)
 load_dotenv()
 
 class TerasBot(commands.Bot):
     def __init__(self):
-        # Määritetään tarvittavat oikeudet (Intents)
         intents = discord.Intents.default()
-        intents.members = True          # Tarvitaan tervetuloviestiin
-        intents.message_content = True  # Tarvitaan komentojen lukemiseen
-        intents.presences = True        # Tarvitaan striimitilan seurantaan
+        intents.members = True
+        intents.message_content = True
+        intents.presences = True
         
-        super().__init__(
-            command_prefix="!", 
-            intents=intents,
-            help_command=None
-        )
+        super().__init__(command_prefix="!", intents=intents, help_command=None)
         
-        # Tietokantayhteys (MongoDB)
+        # TIETOKANTA - Varmista että .env:ssä on oikea MONGO_URI!
         self.mongo = AsyncIOMotorClient(os.getenv("MONGO_URI"))
         self.db = self.mongo["terasbot_db"]
+        
+        # Kaikki tarvittavat kokoelmat (Collections)
         self.config_col = self.db["config"]
         self.twitch_col = self.db["twitch_seuranta"]
+        self.kick_col = self.db["kick_seuranta"]
+        self.sent_alerts_col = self.db["sent_alerts"]
         
-        # HTTP-sessio API-hakuja varten
         self.session = None
 
     async def setup_hook(self):
-        """Suoritetaan kerran botin käynnistyessä."""
         self.session = aiohttp.ClientSession()
-        
-        # 1. Ladataan kaikki moduulit cogs-kansioista automaattisesti
         for filename in os.listdir("./cogs"):
             if filename.endswith(".py"):
                 try:
                     await self.load_extension(f"cogs.{filename[:-3]}")
-                    print(f"✅ Ladattu moduuli: {filename}")
+                    print(f"✅ Ladattu: {filename}")
                 except Exception as e:
-                    print(f"❌ Virhe ladattaessa {filename}: {e}")
-
-        # 2. Rekisteröidään tervetuloviestin napit (Persistent View)
-        # Tuodaan luokka Welcome-moduulista
-        from cogs.welcome import RooliValinta
-        self.add_view(RooliValinta())
+                    print(f"❌ Virhe {filename}: {e}")
 
     async def on_ready(self):
-        """Botti on linjoilla."""
-        # Synkronoidaan Slash-komennot Discordiin
         await self.tree.sync()
-        
-        print(f"--- TERÄSBOT ON VALMIS ---")
-        print(f"Käyttäjä: {self.user}")
-        print(f"ID: {self.user.id}")
-        print(f"Ping: {round(self.latency * 1000)}ms")
-        print("---------------------------")
+        print(f"--- {self.user} ON VALMIS ---")
 
-    async def close(self):
-        """Suljetaan sessiot siististi."""
-        await super().close()
-        if self.session:
-            await self.session.close()
-
-# Käynnistetään botti
 if __name__ == "__main__":
     bot = TerasBot()
     bot.run(os.getenv("DISCORD_TOKEN"))

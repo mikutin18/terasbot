@@ -1,33 +1,12 @@
-import time
-import asyncio
 import discord
 from discord.ext import commands, tasks
 from discord import app_commands
-from curl_cffi.requests import AsyncSession
+import aiohttp
+import asyncio
+import time
 import logging
 
 logger = logging.getLogger('terasbot')
-
-def laske_kesto(aloitusaika):
-    if not aloitusaika: return "0min"
-    kulunut = time.time() - aloitusaika
-    t = int(kulunut // 3600)
-    m = int((kulunut % 3600) // 60)
-    return f"{t}h {m}min" if t > 0 else f"{m}min"
-
-async def tarkista_kick_api(nimi):
-    async with AsyncSession(impersonate="chrome110") as s:
-        try:
-            r = await s.get(f"https://kick.com/api/v1/channels/{nimi}")
-            if r.status_code == 200:
-                d = r.json()
-                if d.get("livestream"):
-                    ls = d["livestream"]
-                    return {"live": True, "user": d["user"]["username"], "title": ls["session_title"], 
-                            "url": f"https://kick.com/{nimi}", "game": ls["categories"][0]["name"] if ls["categories"] else "Kick", 
-                            "img": d["user"]["profile_pic"], "color": 0x53fc18}
-        except: pass
-    return {"live": False}
 
 class Kick(commands.Cog):
     def __init__(self, bot):
@@ -37,68 +16,110 @@ class Kick(commands.Cog):
     def cog_unload(self):
         self.kick_loop.cancel()
 
-    @tasks.loop(seconds=60)
-    async def kick_loop(self):
+    async def hae_kick_data(self, nimi: str):
+        """Hakee striimaajan tiedot Kickin julkisesta rajapinnasta."""
+        url = f"https://kick.com/api/v1/channels/{nimi.lower()}"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
+        }
         try:
-            k_docs = await self.bot.kick_col.find({}).to_list(None)
-            nyt_kickissa = {}
-            unikit_kick = list(set([d["nimi"] for d in k_docs]))
-            
-            for knimi in unikit_kick:
-                res = await tarkista_kick_api(knimi)
-                if res.get("live"): 
-                    nyt_kickissa[f"kick-{knimi.lower()}"] = res
-                await asyncio.sleep(0.5)
-
-            for guild in self.bot.guilds:
-                seurattavat_kick = [f"kick-{d['nimi']}" for d in k_docs if d["guild_id"] == guild.id]
-                for key in seurattavat_kick:
-                    stream_id = f"{guild.id}-{key}"
-                    ilmoitettu = await self.bot.sent_alerts_col.find_one({"stream_key": stream_id})
-                    
-                    if key in nyt_kickissa:
-                        if not ilmoitettu:
-                            conf = await self.bot.config_col.find_one({"guild_id": guild.id}) or {}
-                            chan = guild.get_channel(conf.get("channel_id"))
-                            if not chan: continue
-                            
-                            info = nyt_kickissa[key]
-                            emb = discord.Embed(title=info["title"], url=info["url"], color=info["color"])
-                            emb.set_author(name=f"{info['user']} on livenä!")
-                            emb.add_field(name="Peli", value=info["game"], inline=True)
-                            emb.add_field(name="Kesto", value="0min", inline=True)
-                            if info.get("img"): emb.set_image(url=info["img"])
-                            
-                            p_id = conf.get('ping_role_id')
-                            msg = await chan.send(content=f"<@&{p_id}>" if p_id else "", embed=emb)
-                            await self.bot.sent_alerts_col.update_one({"stream_key": stream_id}, {"$set": {"msg_id": msg.id, "aloitusaika": time.time(), "channel_id": chan.id}}, upsert=True)
-                    
-                    elif ilmoitettu: # Kick-striimi meni offline
-                        kesto = laske_kesto(ilmoitettu.get("aloitusaika"))
-                        try:
-                            chan = guild.get_channel(ilmoitettu.get("channel_id"))
-                            if chan:
-                                v = await chan.fetch_message(ilmoitettu["msg_id"])
-                                e = v.embeds[0]
-                                e.color = discord.Color.dark_grey()
-                                e.set_image(url=None)
-                                e.set_author(name=f"{e.author.name.split(' on ')[0]} - Loppu.")
-                                await v.edit(content=f"🏁 *Striimi päättyi. Kesto: {kesto}*", embed=e)
-                        except Exception: 
-                            pass
-                        await self.bot.sent_alerts_col.delete_one({"stream_key": stream_id})
+            async with self.bot.session.get(url, headers=headers, timeout=10) as r:
+                if r.status == 200:
+                    return await r.json()
         except Exception as e:
-            logger.error(f"Virhe kick_loopissa: {e}")
+            logger.error(f"Virhe Kick-haussa ({nimi}): {e}")
+        return None
 
-    @kick_loop.before_loop
-    async def before_kick_loop(self):
+    @tasks.loop(minutes=2)
+    async def kick_loop(self):
+        """Tarkistaa Kick-striimaajien tilan 2 minuutin välein."""
         await self.bot.wait_until_ready()
+        
+        # Haetaan kaikki seurattavat Kick-kanavat
+        seurattavat = await self.bot.kick_col.find({}).to_list(None)
+        
+        for kohde in seurattavat:
+            nimi = kohde["nimi"]
+            guild_id = kohde["guild_id"]
+            data = await self.hae_kick_data(nimi)
+            
+            if not data:
+                continue
 
-    @app_commands.command(name="kick_lisaa", description="Lisää yksi Kick-kanava seurantaan")
+            on_livenä = data.get("livestream") is not None
+            stream_key = f"{guild_id}-kick-{nimi.lower()}"
+            ilmoitettu = await self.bot.sent_alerts_col.find_one({"stream_key": stream_key})
+
+            # JOS MENI LIVELLÄ
+            if on_livenä and not ilmoitettu:
+                ls = data["livestream"]
+                guild = self.bot.get_guild(guild_id)
+                if not guild: continue
+                
+                # Haetaan kanava-asetukset
+                conf = await self.bot.config_col.find_one({"guild_id": guild_id}) or {}
+                chan_id = conf.get("channel_id") or conf.get("welcome_channel_id")
+                chan = guild.get_channel(chan_id)
+
+                if chan:
+                    embed = discord.Embed(
+                        title=ls.get("session_title", "Kick-striimi alkoi!"),
+                        url=f"https://kick.com/{nimi}",
+                        color=discord.Color.green()
+                    )
+                    embed.set_author(name=f"{nimi} on livenä Kickissä!")
+                    embed.add_field(name="Kategoria", value=ls.get("categories", [{}])[0].get("name", "Määrittelemätön"))
+                    
+                    thumbnail = ls.get("thumbnail", {}).get("url")
+                    if thumbnail:
+                        embed.set_image(url=thumbnail)
+
+                    ping = conf.get("ping_role_id")
+                    msg = await chan.send(content=f"<@&{ping}>" if ping else "", embed=embed)
+                    
+                    # Tallennetaan tieto, että ilmoitus on lähetetty
+                    await self.bot.sent_alerts_col.insert_one({
+                        "stream_key": stream_key,
+                        "msg_id": msg.id,
+                        "channel_id": chan.id,
+                        "aloitusaika": time.time()
+                    })
+
+            # JOS LOPETTI STRIIMIN
+            elif not on_livenä and ilmoitettu:
+                try:
+                    guild = self.bot.get_guild(guild_id)
+                    chan = guild.get_channel(ilmoitettu["channel_id"])
+                    msg = await chan.fetch_message(ilmoitettu["msg_id"])
+                    
+                    embed = msg.embeds[0]
+                    embed.color = discord.Color.dark_grey()
+                    embed.set_author(name=f"{nimi} - Striimi päättyi")
+                    embed.set_image(url=None)
+                    
+                    await msg.edit(content="🏁 **Kick-striimi päättyi.**", embed=embed)
+                except:
+                    pass
+                
+                await self.bot.sent_alerts_col.delete_one({"stream_key": stream_key})
+
+            await asyncio.sleep(1) # Pieni viive ettei rajapinta suutu
+
+    @app_commands.command(name="kick_lisaa", description="Lisää Kick-kanava seurantaan")
     @app_commands.checks.has_permissions(administrator=True)
     async def kick_lisaa(self, interaction: discord.Interaction, nimi: str):
-        await self.bot.kick_col.update_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()}, {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}}, upsert=True)
-        await interaction.response.send_message(f"✅ Kick lisätty: {nimi}")
+        await interaction.response.defer()
+        data = await self.hae_kick_data(nimi)
+        
+        if not data:
+            return await interaction.followup.send(f"❌ Käyttäjää '{nimi}' ei löytynyt Kickistä.")
+
+        await self.bot.kick_col.update_one(
+            {"guild_id": interaction.guild.id, "nimi": nimi.lower()},
+            {"$set": {"nimi": nimi.lower(), "guild_id": interaction.guild.id}},
+            upsert=True
+        )
+        await interaction.followup.send(f"✅ **{nimi}** lisätty Kick-seurantaan!")
 
 async def setup(bot):
     await bot.add_cog(Kick(bot))

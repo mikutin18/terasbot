@@ -19,14 +19,21 @@ class Admin(commands.Cog):
     @app_commands.checks.has_permissions(administrator=True)
     async def aseta_tervetuloa(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"welcome_channel_id": kanava.id}}, upsert=True)
-        await interaction.response.send_message(f"✅ Tervetulokanava: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Tervetulokanava asetettu: {kanava.mention}")
+
+    @app_commands.command(name="aseta_jasenrooli", description="Aseta rooli joka annetaan uusille jäsenille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_jasenrooli(self, interaction: discord.Interaction, rooli: discord.Role):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"auto_role_id": rooli.id}}, upsert=True)
+        await interaction.response.send_message(f"✅ Automaattinen rooli asetettu: {rooli.name}")
 
     @app_commands.command(name="massaroolitus", description="Lisää rooli kaikille jäsenille")
     @app_commands.checks.has_permissions(administrator=True)
     async def massaroolitus(self, interaction: discord.Interaction, rooli: discord.Role):
         await interaction.response.defer(ephemeral=True)
         count = 0
-        for member in interaction.guild.members:
+        # Varmista että botilla on 'members' intent päällä
+        async for member in interaction.guild.fetch_members(limit=None):
             if not member.bot and rooli not in member.roles:
                 try:
                     await member.add_roles(rooli)

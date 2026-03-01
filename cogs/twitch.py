@@ -22,11 +22,13 @@ class Twitch(commands.Cog):
         self.bot = bot
         self.twitch_token = None
         self.twitch_token_expires = 0
-        self.eventsub_session_id = None
-        # Haetaan tunnukset suoraan initissä
+        self.events_session_id = None
+        
+        # Tunnukset haetaan ympäristömuuttujista
         self.client_id = os.getenv("TWITCH_CLIENT_ID")
         self.client_secret = os.getenv("TWITCH_CLIENT_SECRET")
         
+        # Käynnistetään taustatehtävät
         self.ws_task = self.bot.loop.create_task(self.eventsub_websocket_task())
         self.kesto_loop.start()
 
@@ -34,6 +36,7 @@ class Twitch(commands.Cog):
         self.ws_task.cancel()
         self.kesto_loop.cancel()
 
+    # --- TWITCH API APUFUNKTIOT ---
     async def hae_twitch_token(self):
         if self.twitch_token and time.time() < self.twitch_token_expires: 
             return self.twitch_token
@@ -65,6 +68,7 @@ class Twitch(commands.Cog):
                 return d.get("data", [])
         return []
 
+    # --- WEBSOCKET LOGIIKKA ---
     async def eventsub_websocket_task(self, url="wss://eventsub.wss.twitch.tv/ws"):
         await self.bot.wait_until_ready()
         while not self.bot.is_closed():
@@ -76,8 +80,8 @@ class Twitch(commands.Cog):
                             msg_type = data.get('metadata', {}).get('message_type')
 
                             if msg_type == 'session_welcome':
-                                self.eventsub_session_id = data['payload']['session']['id']
-                                logger.info(f"Twitch EventSub yhdistetty. Session: {self.eventsub_session_id}")
+                                self.events_session_id = data['payload']['session']['id']
+                                logger.info(f"Twitch WebSocket yhdistetty: {self.events_session_id}")
                                 await self.tilaa_kaikki_striimit()
                             
                             elif msg_type == 'session_reconnect':
@@ -91,7 +95,7 @@ class Twitch(commands.Cog):
                 await asyncio.sleep(10)
 
     async def tilaa_striimi_tapahtumat(self, twitch_id):
-        if not self.eventsub_session_id: return
+        if not self.events_session_id: return
         token = await self.hae_twitch_token()
         headers = {
             "Client-ID": self.client_id, 
@@ -103,7 +107,7 @@ class Twitch(commands.Cog):
             payload = {
                 "type": tyyppi, "version": "1",
                 "condition": {"broadcaster_user_id": str(twitch_id)},
-                "transport": {"method": "websocket", "session_id": self.eventsub_session_id}
+                "transport": {"method": "websocket", "session_id": self.events_session_id}
             }
             await self.bot.session.post("https://api.twitch.tv/helix/eventsub/subscriptions", headers=headers, json=payload)
 
@@ -146,7 +150,7 @@ class Twitch(commands.Cog):
                 guild = self.bot.get_guild(guild_id)
                 if not guild: continue
                 
-                chan_id = conf.get("channel_id") or conf.get("welcome_channel_id")
+                chan_id = conf.get("welcome_channel") # Käytetään welcome_channelia jos erillistä ei asetettu
                 chan = guild.get_channel(chan_id)
                 
                 if chan:
@@ -156,7 +160,7 @@ class Twitch(commands.Cog):
                     emb.add_field(name="Kesto", value="0min", inline=True)
                     if info["img"]: emb.set_image(url=f"{info['img']}?t={int(time.time())}")
                     
-                    p_id = conf.get('ping_role_id')
+                    p_id = conf.get('member_role_id')
                     msg = await chan.send(content=f"<@&{p_id}>" if p_id else "", embed=emb)
                     
                     await self.bot.sent_alerts_col.update_one(
@@ -207,6 +211,7 @@ class Twitch(commands.Cog):
     async def before_kesto_loop(self):
         await self.bot.wait_until_ready()
 
+    # --- KOMENNOT ---
     @app_commands.command(name="twitch_lisaa", description="Lisää Twitch-kanava seurantaan")
     @app_commands.checks.has_permissions(administrator=True)
     async def twitch_lisaa(self, interaction: discord.Interaction, nimi: str):
@@ -221,9 +226,20 @@ class Twitch(commands.Cog):
             {"$set": {"nimi": u["login"], "twitch_id": u["id"], "guild_id": interaction.guild.id}}, 
             upsert=True
         )
-        if self.eventsub_session_id:
+        if self.events_session_id:
             await self.tilaa_striimi_tapahtumat(u["id"])
         await interaction.followup.send(f"✅ **{u['display_name']}** lisätty seurantaan!")
+
+    @app_commands.command(name="twitch_lista", description="📜 Näytä kaikki seurattavat Twitch-kanavat")
+    async def list_twitch(self, interaction: discord.Interaction):
+        data = await self.bot.twitch_col.find({"guild_id": interaction.guild.id}).to_list(None)
+        
+        if not data:
+            return await interaction.response.send_message("❌ Ei seurattavia kanavia.", ephemeral=True)
+        
+        fmt = "\n".join([f"• {d['nimi']}" for d in data])
+        embed = discord.Embed(title="🎥 Seurattavat Twitch-kanavat", description=fmt, color=0x9146FF)
+        await interaction.response.send_message(embed=embed)
 
 async def setup(bot):
     await bot.add_cog(Twitch(bot))

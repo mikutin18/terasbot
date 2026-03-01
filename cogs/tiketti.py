@@ -27,33 +27,44 @@ class TikettiPaneeli(discord.ui.View):
         guild = interaction.guild
         kayttaja = interaction.user
 
-        # Tarkistetaan, onko käyttäjällä jo tiketti (yksinkertainen tarkistus kanavan nimen perusteella)
+        # Tarkistetaan, onko käyttäjällä jo tiketti
         kanavan_nimi = f"tiketti-{kayttaja.name.lower()}"
         olemassa_oleva = discord.utils.get(guild.channels, name=kanavan_nimi)
         if olemassa_oleva:
             return await interaction.response.send_message(f"❌ Sinulla on jo avoin tiketti täällä: {olemassa_oleva.mention}", ephemeral=True)
 
-        # Määritetään oikeudet uudelle salaiselle kanavalle
+        # LISÄYS: Etsitään tai luodaan TIKETIT-kategoria
+        kategoria = discord.utils.get(guild.categories, name="TIKETIT")
+        if kategoria is None:
+            # Jos kategoriaa ei löydy, luodaan se (vaatii botille Manage Channels -oikeuden)
+            try:
+                kategoria = await guild.create_category("TIKETIT")
+            except:
+                kategoria = None # Jos luonti epäonnistuu, tehdään ilman kategoriaa
+
+        # Määritetään oikeudet
         overwrites = {
-            guild.default_role: discord.PermissionOverwrite(read_messages=False), # Peruskäyttäjät EIVÄT näe
-            kayttaja: discord.PermissionOverwrite(read_messages=True, send_messages=True, attach_files=True), # Tiketin avaaja näkee
-            guild.me: discord.PermissionOverwrite(read_messages=True, send_messages=True, manage_channels=True) # Botti näkee
+            guild.default_role: discord.PermissionOverwrite(read_messages=False),
+            kayttaja: discord.PermissionOverwrite(read_messages=True, send_messages=True, attach_files=True),
+            guild.me: discord.PermissionOverwrite(read_messages=True, send_messages=True, manage_channels=True)
         }
-        # Huom: Discord-palvelimesi Adminit näkevät kanavan automaattisesti Admin-oikeuksiensa vuoksi.
 
-        # Luodaan kanava
+        # Luodaan kanava kategoriaan
         try:
-            uusi_kanava = await guild.create_text_channel(name=kanavan_nimi, overwrites=overwrites, reason="Uusi tiketti")
+            uusi_kanava = await guild.create_text_channel(
+                name=kanavan_nimi, 
+                overwrites=overwrites, 
+                category=kategoria, # Kategoria-lisäys tässä
+                reason=f"Käyttäjän {kayttaja.name} tiketti"
+            )
         except discord.Forbidden:
-            return await interaction.response.send_message("❌ Botilla ei ole oikeuksia luoda kanavia! Tarkista botin rooli.", ephemeral=True)
+            return await interaction.response.send_message("❌ Botilla ei ole oikeuksia luoda kanavia!", ephemeral=True)
 
-        # Vastataan napin painajalle
         await interaction.response.send_message(f"✅ Tiketti luotu: {uusi_kanava.mention}", ephemeral=True)
 
-        # Lähetetään tervetuloviesti ja sulkemisnappi itse tikettikanavalle
         embed = discord.Embed(
             title="🎫 Uusi tiketti",
-            description=f"Hei {kayttaja.mention}! Miten voimme auttaa?\n\nKerro asiasi tähän, niin ylläpito vastaa sinulle mahdollisimman pian. Kun asia on hoidettu, voit sulkea tämän kanavan alla olevasta napista.",
+            description=f"Hei {kayttaja.mention}! Kerro asiasi tähän, niin ylläpito vastaa pian. Voit sulkea kanavan alta.",
             color=discord.Color.blue()
         )
         await uusi_kanava.send(content=f"{kayttaja.mention}", embed=embed, view=TikettiSulje())
@@ -63,21 +74,20 @@ class TikettiCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    # Tämä varmistaa, että napit toimivat silloinkin, jos Railway käynnistää botin uusiksi!
     async def cog_load(self):
         self.bot.add_view(TikettiPaneeli())
         self.bot.add_view(TikettiSulje())
 
-    @app_commands.command(name="aseta_tikettipaneeli", description="Luo tikettien avauspaneeli tälle kanavalle")
+    @app_commands.command(name="aseta_tikettipaneeli", description="Luo tikettien avauspaneeli")
     @app_commands.checks.has_permissions(administrator=True)
     async def aseta_tikettipaneeli(self, interaction: discord.Interaction):
         embed = discord.Embed(
             title="📩 Ota yhteyttä ylläpitoon",
-            description="Tarvitsetko apua, haluatko antaa palautetta tai kysyä jotain yksityisesti?\n\n**Paina alla olevaa nappia avataksesi yksityisen tiketin.**",
+            description="Paina nappia avataksesi yksityisen tiketin.",
             color=discord.Color.dark_theme()
         )
         await interaction.channel.send(embed=embed, view=TikettiPaneeli())
-        await interaction.response.send_message("✅ Tikettipaneeli luotu onnistuneesti!", ephemeral=True)
+        await interaction.response.send_message("✅ Tikettipaneeli luotu!", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(TikettiCog(bot))

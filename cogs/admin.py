@@ -6,16 +6,44 @@ class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="ohje", description="📖 Näytä botin käyttöohjeet")
+    @app_commands.command(name="ohje", description="📖 Näytä botin kaikki käyttöohjeet")
     async def ohje(self, interaction: discord.Interaction):
-        embed = discord.Embed(title="🤖 TeräsBot Ohje", color=discord.Color.from_str("#2b2d31"))
+        embed = discord.Embed(
+            title="🤖 TeräsBot - Kaikki Komennot", 
+            description="Tässä on kattava lista käytettävissä olevista komennoista.",
+            color=discord.Color.from_str("#2b2d31")
+        )
         
-        embed.add_field(name="🛡️ Mod", value="`/tyhjenna` • `/jaahy` • `/banni` • `/kick` • `/vankila`", inline=False)
-        embed.add_field(name="🎥 Striimit", value="`/twitch_lisaa` • `/kick_lisaa` • `/poista` • `/kick_lista`", inline=False)
-        embed.add_field(name="⚙️ Admin", value="`/aseta_tervetuloa` • `/aseta_jasenrooli` • `/aseta_tikettipiste` • `/massaroolitus`", inline=False)
-        embed.add_field(name="🛠️ Ekstrat", value="`/kysely` • `/ehdota` • `/testaa_tietokanta` • `/testaa_tervetuloa`", inline=False)
+        # Moderointi - Lisätty /unban
+        embed.add_field(
+            name="🛡️ Moderointi", 
+            value="`/tyhjenna` • `/jaahy` • `/banni` • `/unban` • `/kick` • `/vankila`", 
+            inline=False
+        )
+        
+        # Striimit - Lisätty /kick_lista
+        embed.add_field(
+            name="🎥 Striimit", 
+            value="`/twitch_lisaa` • `/twitch_lista` • `/kick_lisaa` • `/kick_lista` • `/poista`", 
+            inline=False
+        )
+        
+        # Admin & Asetukset - Lisätty /aseta_ehdotuskanava ja /aseta_kysymyskanava
+        embed.add_field(
+            name="⚙️ Admin & Setup", 
+            value="`/aseta_tervetuloa` • `/aseta_jasenrooli` • `/aseta_tikettipiste` • `/aseta_ehdotuskanava` • `/aseta_kysymyskanava` • `/massaroolitus`", 
+            inline=False
+        )
+        
+        # Ekstrat & Testaus - Lisätty /ehdota, /kysy_nyt ja testit
+        embed.add_field(
+            name="🛠️ Ekstrat & Testit", 
+            value="`/kysely` • `/kysy_nyt` • `/ehdota` • `/tikettipaneeli` • `/testaa_tietokanta` • `/testaa_tervetuloa`", 
+            inline=False
+        )
         
         embed.set_footer(text="TeräsBot • Pysyy hereillä puhtaalla kofeiinilla ⚡")
+        
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="aseta_tervetuloa", description="🖼️ Aseta kanava tervetuloviesteille")
@@ -42,11 +70,7 @@ class Admin(commands.Cog):
     async def testaa_tietokanta(self, interaction: discord.Interaction):
         try:
             config = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
-            if config:
-                # Lasketaan asetukset (karsitaan tekniset ID-kentät pois)
-                count = len([k for k in config if k not in ["_id", "guild_id"]])
-            else:
-                count = 0
+            count = len([k for k in config if k not in ["_id", "guild_id"]]) if config else 0
             await interaction.response.send_message(f"✅ Tietokanta OK! Löydetty `{count}` asetusta.", ephemeral=True)
         except Exception as e:
             await interaction.response.send_message(f"❌ Tietokantavirhe: {str(e)}", ephemeral=True)

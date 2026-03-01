@@ -3,100 +3,105 @@ from discord.ext import commands
 from discord import app_commands
 import asyncio
 
-# --- Nappi, jolla tiketti suljetaan ---
-class TikettiSulje(discord.ui.View):
+# --- TIKETIN SISÄLLÄ OLEVAT NAPIT ---
+class TikettiHallinta(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Sulje tiketti", style=discord.ButtonStyle.danger, custom_id="tiketti_sulje", emoji="🔒")
-    async def sulje_tiketti(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Estetään useat klikkaukset
-        button.disabled = True
-        await interaction.response.edit_message(view=self)
-        
-        await interaction.followup.send("⏳ Tiketti suljetaan ja kanava poistetaan 5 sekunnin kuluttua...")
+    @discord.ui.button(label="Sulje tiketti", style=discord.ButtonStyle.danger, custom_id="close_ticket_now", emoji="🔒")
+    async def close_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_message("🔒 Tiketti suljetaan 5 sekunnin kuluttua...", ephemeral=False)
         await asyncio.sleep(5)
         try:
             await interaction.channel.delete()
         except discord.Forbidden:
-            await interaction.followup.send("❌ Minulla ei ole oikeuksia poistaa tätä kanavaa!")
-        except:
-            pass
+            await interaction.followup.send("❌ Minulla ei ole oikeuksia poistaa tätä kanavaa!", ephemeral=True)
 
-# --- Nappi, jolla tiketti avataan ---
-class TikettiPaneeli(discord.ui.View):
+# --- ALKUPERÄINEN TIKETIN AVAUSNAPPI ---
+class TikettiAvaus(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Avaa tiketti", style=discord.ButtonStyle.primary, custom_id="tiketti_avaa", emoji="📩")
-    async def avaa_tiketti(self, interaction: discord.Interaction, button: discord.ui.Button):
+    @discord.ui.button(label="Avaa Tiketti", style=discord.ButtonStyle.primary, custom_id="open_ticket_pysyva", emoji="📩")
+    async def open_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
-        kayttaja = interaction.user
-
-        # Tarkistetaan, onko käyttäjällä jo tiketti
-        kanavan_nimi = f"tiketti-{kayttaja.name.lower()}".replace(" ", "-")
-        olemassa_oleva = discord.utils.get(guild.channels, name=kanavan_nimi)
+        user = interaction.user
         
-        if olemassa_oleva:
-            return await interaction.response.send_message(f"❌ Sinulla on jo avoin tiketti täällä: {olemassa_oleva.mention}", ephemeral=True)
+        # Tarkistetaan onko käyttäjällä jo tiketti auki (estää spämmin)
+        existing = discord.utils.get(guild.text_channels, name=f"tiketti-{user.name.lower()}")
+        if existing:
+            return await interaction.response.send_message(f"❌ Sinulla on jo avoin tiketti: {existing.mention}", ephemeral=True)
 
-        # Etsitään tai luodaan TIKETIT-kategoria
-        kategoria = discord.utils.get(guild.categories, name="TIKETIT")
-        if kategoria is None:
-            try:
-                kategoria = await guild.create_category("TIKETIT")
-            except discord.Forbidden:
-                kategoria = None 
+        await interaction.response.defer(ephemeral=True)
 
-        # Määritetään oikeudet: default_role ei näe, käyttäjä ja botti näkevät.
+        # Oikeudet: Vain käyttäjä, ylläpito ja botti näkevät kanavan
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(read_messages=False),
-            kayttaja: discord.PermissionOverwrite(read_messages=True, send_messages=True, attach_files=True, embed_links=True),
-            guild.me: discord.PermissionOverwrite(read_messages=True, send_messages=True, manage_channels=True, manage_messages=True)
+            user: discord.PermissionOverwrite(read_messages=True, send_messages=True, attach_files=True),
+            guild.me: discord.PermissionOverwrite(read_messages=True, send_messages=True, manage_channels=True)
         }
 
-        # Luodaan kanava
         try:
-            uusi_kanava = await guild.create_text_channel(
-                name=kanavan_nimi, 
-                overwrites=overwrites, 
-                category=kategoria,
-                reason=f"Käyttäjän {kayttaja.name} tiketti"
+            # Luodaan kanava
+            channel = await guild.create_text_channel(
+                name=f"tiketti-{user.name}",
+                overwrites=overwrites,
+                reason=f"Tiketti käyttäjälle {user.name}"
             )
-        except discord.Forbidden:
-            return await interaction.response.send_message("❌ Botilta puuttuu 'Manage Channels' -oikeus!", ephemeral=True)
+            
+            embed = discord.Embed(
+                title="🎫 Tiketti Avattu",
+                description=f"Moi {user.mention}! Kerro asiasi tässä, niin ylläpito vastaa mahdollisimman pian.\n\nVoit sulkea tiketin alla olevasta napista.",
+                color=discord.Color.blue()
+            )
+            embed.set_footer(text=f"Käyttäjä-ID: {user.id}")
+            
+            # Lähetetään tervetuloviesti ja sulkunappi kanavalle
+            await channel.send(embed=embed, view=TikettiHallinta())
+            await interaction.followup.send(f"✅ Tiketti luotu: {channel.mention}")
+            
+        except Exception as e:
+            await interaction.followup.send(f"❌ Virhe tiketin luonnissa: {e}")
 
-        await interaction.response.send_message(f"✅ Tiketti luotu: {uusi_kanava.mention}", ephemeral=True)
-
-        embed = discord.Embed(
-            title="🎫 Uusi tiketti",
-            description=f"Hei {kayttaja.mention}! Kerro asiasi tähän viestillä.\n\nYlläpito vastaa sinulle heti kun mahdollista. Voit sulkea tiketin alla olevasta napista.",
-            color=discord.Color.blue()
-        )
-        await uusi_kanava.send(content=f"{kayttaja.mention}", embed=embed, view=TikettiSulje())
-
-# --- Itse Cog-moduuli ---
-class TikettiCog(commands.Cog):
+# --- PÄÄMODUULI ---
+class Tiketti(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    async def cog_load(self):
-        # Rekisteröidään näkymät botin käynnistyessä, jotta vanhat napit toimivat
-        self.bot.add_view(TikettiPaneeli())
-        self.bot.add_view(TikettiSulje())
-
-    @app_commands.command(name="aseta_tikettipaneeli", description="Luo tikettien avauspaneeli")
+    @app_commands.command(name="aseta_tikettipiste", description="📍 Luo viesti, josta voi avata tikettejä")
     @app_commands.checks.has_permissions(administrator=True)
-    async def aseta_tikettipaneeli(self, interaction: discord.Interaction):
+    async def ticket_setup(self, interaction: discord.Interaction):
         embed = discord.Embed(
-            title="📩 Tarvitsetko apua?",
-            description="Paina alla olevaa nappia avataksesi yksityisen tiketin ylläpidon kanssa.",
-            color=discord.Color.blue()
+            title="Asiakaspalvelu & Tuki",
+            description=(
+                "Tarvitsetko apua tai haluatko ilmoittaa jostain?\n\n"
+                "1️⃣ Paina alla olevaa **Avaa Tiketti** -nappia.\n"
+                "2️⃣ Sinulle luodaan yksityinen kanava.\n"
+                "3️⃣ Kirjoita asiasi kanavalle."
+            ),
+            color=discord.Color.green()
         )
-        embed.set_footer(text="TeräsBot Tikettijärjestelmä")
+        embed.set_thumbnail(url=self.bot.user.display_avatar.url)
         
-        await interaction.channel.send(embed=embed, view=TikettiPaneeli())
-        await interaction.response.send_message("✅ Tikettipaneeli lähetetty tälle kanavalle!", ephemeral=True)
+        await interaction.channel.send(embed=embed, view=TikettiAvaus())
+        await interaction.response.send_message("✅ Tikettipiste luotu!", ephemeral=True)
+
+    @app_commands.command(name="sulje_tiketti", description="🔒 Sulkee nykyisen tiketin")
+    @app_commands.checks.has_permissions(manage_channels=True)
+    async def close_ticket_cmd(self, interaction: discord.Interaction):
+        if not interaction.channel.name.startswith("tiketti-"):
+            return await interaction.response.send_message("❌ Tämä ei ole tiketti-kanava.", ephemeral=True)
+
+        await interaction.response.send_message("🔒 Tiketti suljetaan 5 sekunnin kuluttua...")
+        await asyncio.sleep(5)
+        await interaction.channel.delete()
+
+    # Virhekäsittely oikeuksille
+    @ticket_setup.error
+    @close_ticket_cmd.error
+    async def ticket_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+        if isinstance(error, app_commands.MissingPermissions):
+            await interaction.response.send_message("❌ Sinulla ei ole oikeuksia käyttää tätä komentoa!", ephemeral=True)
 
 async def setup(bot):
-    await bot.add_cog(TikettiCog(bot))
+    await bot.add_cog(Tiketti(bot))

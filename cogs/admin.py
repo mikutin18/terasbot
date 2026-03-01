@@ -6,43 +6,70 @@ class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="ohje", description="📖 Näytä botin kaikki käyttöohjeet")
+    @app_commands.command(name="ohje", description="📖 Näytä botin kattava käyttöohje")
     async def ohje(self, interaction: discord.Interaction):
+        # Luodaan pääembed
         embed = discord.Embed(
-            title="🤖 TeräsBot - Kaikki Komennot", 
-            description="Tässä on kattava lista käytettävissä olevista komennoista.",
-            color=discord.Color.from_str("#2b2d31")
+            title="🚀 TeräsBot - Hallintapaneeli",
+            description="Tervetuloa käyttämään TeräsBottia! Alla on listattu kaikki komennot kategorioittain.",
+            color=discord.Color.blue()
         )
         
-        # Moderointi - Lisätty /unban
+        # Lisätään pikkukuva (serverin iconi) jos mahdollista
+        if interaction.guild.icon:
+            embed.set_thumbnail(url=interaction.guild.icon.url)
+
+        # OSION 1: MODEROINTI
         embed.add_field(
-            name="🛡️ Moderointi", 
-            value="`/tyhjenna` • `/jaahy` • `/banni` • `/unban` • `/kick` • `/vankila`", 
+            name="🛡️ Moderointi & Turvallisuus",
+            value=(
+                "`/tyhjenna` - Poista viestejä\n"
+                "`/jaahy` - Anna timeoutia\n"
+                "`/banni` / `/unban` - Porttikieltohallinta\n"
+                "`/kick` - Potki käyttäjä\n"
+                "`/vankila` - Heitä tyrmään"
+            ),
             inline=False
         )
-        
-        # Striimit - Lisätty /kick_lista
+
+        # OSIO 2: STRIIMAUS
         embed.add_field(
-            name="🎥 Striimit", 
-            value="`/twitch_lisaa` • `/twitch_lista` • `/kick_lisaa` • `/kick_lista` • `/poista`", 
+            name="🎥 Striimaus & Ilmoitukset",
+            value=(
+                "`/twitch_lisaa` / `/twitch_lista` - Twitch-seuranta\n"
+                "`/kick_lisaa` / `/kick_lista` - Kick.com-seuranta\n"
+                "`/poista` - Poista seuranta"
+            ),
             inline=False
         )
-        
-        # Admin & Asetukset - Lisätty /aseta_ehdotuskanava ja /aseta_kysymyskanava
+
+        # OSIO 3: ADMIN & ASETUKSET
         embed.add_field(
-            name="⚙️ Admin & Setup", 
-            value="`/aseta_tervetuloa` • `/aseta_jasenrooli` • `/aseta_tikettipiste` • `/aseta_ehdotuskanava` • `/aseta_kysymyskanava` • `/massaroolitus`", 
+            name="⚙️ Järjestelmäasetukset",
+            value=(
+                "`/aseta_tervetuloa` - Tervetulokanava\n"
+                "`/aseta_jasenrooli` - Automaattirooli\n"
+                "`/aseta_tikettipiste` - Tikettijärjestelmä\n"
+                "`/aseta_ehdotuskanava` - Ehdotukset\n"
+                "`/massaroolitus` - Hallitse rooleja"
+            ),
             inline=False
         )
-        
-        # Ekstrat & Testaus - Lisätty /ehdota, /kysy_nyt ja testit
+
+        # OSIO 4: EKSTRAT & TESTAUS
         embed.add_field(
-            name="🛠️ Ekstrat & Testit", 
-            value="`/kysely` • `/kysy_nyt` • `/ehdota` • `/tikettipaneeli` • `/testaa_tietokanta` • `/testaa_tervetuloa`", 
+            name="🛠️ Työkalut & Testit",
+            value=(
+                "`/kysely` / `/kysy_nyt` - Kyselyt\n"
+                "`/ehdota` - Lähetä ehdotus\n"
+                "`/tikettipaneeli` - Luo tikettinappi\n"
+                "`/testaa_tervetuloa` - Testaa Welcome-kortti\n"
+                "`/testaa_tietokanta` - DB Status"
+            ),
             inline=False
         )
-        
-        embed.set_footer(text="TeräsBot • Pysyy hereillä puhtaalla kofeiinilla ⚡")
+
+        embed.set_footer(text=f"Pyynnöstä: {interaction.user.display_name} • TeräsBot v3.0", icon_url=interaction.user.display_avatar.url)
         
         await interaction.response.send_message(embed=embed)
 

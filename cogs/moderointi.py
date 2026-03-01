@@ -9,7 +9,7 @@ class Moderointi(commands.Cog):
         self.bot = bot
 
     # === TYHJENNYS ===
-    @app_commands.command(name="tyhjenna", description="🧹 Siivoa kanavalta jopa 100 viestiä kerralla")
+    @app_commands.command(name="tyhjenna", description="扫 Siivoa kanavalta jopa 100 viestiä kerralla")
     @app_commands.checks.has_permissions(manage_messages=True)
     @app_commands.checks.bot_has_permissions(manage_messages=True)
     async def tyhjenna(self, interaction: discord.Interaction, maara: int):
@@ -67,27 +67,22 @@ class Moderointi(commands.Cog):
             await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
 
     # === BANNIEN POISTO (UNBAN) ===
-    @app_commands.command(name="unban", description="🔓 Poista käyttäjän porttikielto (käytä ID:tä tai nimeä#0000)")
+    @app_commands.command(name="unban", description="🔓 Poista porttikielto (ID tai Nimi#0000)")
     @app_commands.checks.has_permissions(ban_members=True)
     @app_commands.checks.bot_has_permissions(ban_members=True)
     async def unban(self, interaction: discord.Interaction, kayttaja: str):
-        # Unban vaatii hieman enemmän vaivaa, koska käyttäjä ei ole enää Member-objekti
         await interaction.response.defer()
         
-        bannatut = [entry async for entry in interaction.guild.bans()]
-        target = None
-
-        # Etsitään käyttäjää listasta (ID tai nimi)
-        for ban_entry in bannatut:
-            u = ban_entry.user
-            if kayttaja == str(u.id) or kayttaja.lower() == str(u).lower():
-                target = u
+        found = False
+        async for ban_entry in interaction.guild.bans():
+            user = ban_entry.user
+            if kayttaja == str(user.id) or kayttaja.lower() == str(user).lower():
+                await interaction.guild.unban(user)
+                await interaction.followup.send(f"🔓 Porttikielto poistettu käyttäjältä **{user.name}**.")
+                found = True
                 break
         
-        if target:
-            await interaction.guild.unban(target)
-            await interaction.followup.send(f"🔓 Porttikielto poistettu käyttäjältä **{target.name}**.")
-        else:
+        if not found:
             await interaction.followup.send(f"❌ Käyttäjää `{kayttaja}` ei löytynyt bännättyjen listalta.")
 
     # === VIRHEIDEN KÄSITTELY ===
@@ -98,16 +93,16 @@ class Moderointi(commands.Cog):
     @unban.error
     async def mod_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
         if isinstance(error, app_commands.MissingPermissions):
-            if not interaction.response.is_done():
-                await interaction.response.send_message("❌ Sinulla ei ole oikeuksia tähän komentoon!", ephemeral=True)
-            else:
-                await interaction.followup.send("❌ Sinulla ei ole oikeuksia tähän komentoon!", ephemeral=True)
+            msg = "❌ Sinulla ei ole oikeuksia tähän komentoon!"
         elif isinstance(error, app_commands.BotMissingPermissions):
             msg = "❌ Minulta puuttuu oikeudet suorittaa tämä toiminto!"
-            if not interaction.response.is_done():
-                await interaction.response.send_message(msg, ephemeral=True)
-            else:
-                await interaction.followup.send(msg, ephemeral=True)
+        else:
+            msg = f"❌ Tapahtui odottamaton virhe: {error}"
+
+        if not interaction.response.is_done():
+            await interaction.response.send_message(msg, ephemeral=True)
+        else:
+            await interaction.followup.send(msg, ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Moderointi(bot))

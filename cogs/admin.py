@@ -23,19 +23,61 @@ class Admin(commands.Cog):
                 return data["data"][0]["id"]
         return None
 
-    # --- OHJEKIRJA ---
+    # --- TÄYDELLINEN OHJEKIRJA ---
     @app_commands.command(name="ohje", description="📖 Näytä botin kaikki käyttöohjeet ja komennot")
     async def ohje(self, interaction: discord.Interaction):
         embed = discord.Embed(
-            title="🤖 TeräsBot - Täydellinen Ohjekirja",
-            description="Tässä on kattava listaus kaikista komennoista.",
-            color=0x2d55ff
+            title="🤖 TeräsBot - Virallinen Ohjekirja",
+            description="Tässä on kattava listaus kaikista komennoista, joita voit käyttää. Kaikki komennot alkavat vinoviivalla `/`.",
+            color=discord.Color.blue()
         )
-        embed.add_field(name="🛡️ Moderointi", value="`/tyhjenna` • `/jaahy` • `/potki` • `/tila` 📊", inline=False)
-        embed.add_field(name="🎥 Striimit", value="`/twitch_lisaa` • `/rooli_seurantaan` 🚀 • `/poista` • `/nollaa`", inline=False)
-        embed.add_field(name="⚙️ Admin", value="`/aseta_tervetuloa` • `/aseta_kanava` • `/aseta_jasenrooli` • `/massaroolitus`⚡", inline=False)
-        embed.add_field(name="🛠️ Ekstrat", value="`/kysely` • `/vankila` • `/roolilista` • `/testaa_tervetuloa` ✅", inline=False)
-        embed.set_footer(text="TeräsBot ⚡")
+        
+        embed.add_field(
+            name="🛡️ Moderointi & Tila",
+            value=(
+                "`/tyhjenna [määrä]` - Poista viestejä kanavalta\n"
+                "`/jaahy [jäsen] [aika]` - Laita käyttäjä aikalisälle\n"
+                "`/potki [jäsen]` - Poista käyttäjä palvelimelta\n"
+                "`/tila` - Tarkista ping ja seurantojen määrä 📊"
+            ),
+            inline=False
+        )
+        
+        embed.add_field(
+            name="🎥 Striimi-ilmoitukset",
+            value=(
+                "`/twitch_lisaa [nimi]` - Lisää kanava seurantaan\n"
+                "`/rooli_seurantaan [rooli]` - Koko rooli seurantaan 🚀\n"
+                "`/poista [nimi]` - Lopeta kanavan seuranta\n"
+                "`/nollaa` - Tyhjennä kaikki seurantalistat ⚠️"
+            ),
+            inline=False
+        )
+        
+        embed.add_field(
+            name="⚙️ Admin-asetukset",
+            value=(
+                "`/aseta_tervetuloa [kanava]` - Kanava tervetuloviesteille\n"
+                "`/aseta_kanava [kanava]` - Kanava striimi-ilmoituksille\n"
+                "`/aseta_jasenrooli [rooli]` - Jäsen-nappi rooli\n"
+                "`/massaroolitus [rooli]` - Anna rooli kaikille ⚡"
+            ),
+            inline=False
+        )
+        
+        embed.add_field(
+            name="🛠️ Ekstrat & Viihde",
+            value=(
+                "`/kysely [kysymys]` - Luo äänestys ✅/❌\n"
+                "`/vankila [jäsen]` - Heitä joku tyrmään! 🚔\n"
+                "`/roolilista [rooli]` - Listaa roolin jäsenet\n"
+                "`/testaa_tervetuloa` - Testaa tervetulo-tapahtumaa"
+            ),
+            inline=False
+        )
+
+        embed.set_thumbnail(url=self.bot.user.display_avatar.url)
+        embed.set_footer(text="TeräsBot ⚡ Pysyy pystyssä koodilla ja kofeiinilla")
         await interaction.response.send_message(embed=embed)
 
     # --- MODEROINTI ---
@@ -157,7 +199,7 @@ class Admin(commands.Cog):
     async def kysely(self, interaction: discord.Interaction, kysymys: str):
         embed = discord.Embed(title="📊 KYSELY", description=kysymys, color=discord.Color.blue())
         embed.set_footer(text=f"Kyselyn aloitti: {interaction.user.name}")
-        message = await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(embed=embed)
         msg = await interaction.original_response()
         await msg.add_reaction("✅")
         await msg.add_reaction("❌")

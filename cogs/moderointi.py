@@ -9,7 +9,7 @@ class Moderointi(commands.Cog):
         self.bot = bot
 
     # === TYHJENNYS ===
-    @app_commands.command(name="tyhjenna", description="扫 Siivoa kanavalta jopa 100 viestiä kerralla")
+    @app_commands.command(name="tyhjenna", description="🧹 Siivoa kanavalta jopa 100 viestiä kerralla")
     @app_commands.checks.has_permissions(manage_messages=True)
     @app_commands.checks.bot_has_permissions(manage_messages=True)
     async def tyhjenna(self, interaction: discord.Interaction, maara: int):
@@ -17,14 +17,22 @@ class Moderointi(commands.Cog):
             return await interaction.response.send_message("❌ Määrän pitää olla 1-100 väliltä.", ephemeral=True)
         
         await interaction.response.defer(ephemeral=True) 
-        deleted = await interaction.channel.purge(limit=maara)
-        await interaction.followup.send(f"✅ Siivottu {len(deleted)} viestiä kanavalta!")
+        try:
+            # Purge palauttaa listan poistetuista viesteistä
+            deleted = await interaction.channel.purge(limit=maara)
+            await interaction.followup.send(f"✅ Siivottu {len(deleted)} viestiä kanavalta!")
+        except discord.HTTPException:
+            await interaction.followup.send("❌ En voi poistaa yli 14 päivää vanhoja viestejä Discordin rajoitusten vuoksi.")
 
     # === JÄÄHY (TIMEOUT) ===
     @app_commands.command(name="jaahy", description="⏱️ Laita jäsen jäähylle (Timeout)")
     @app_commands.checks.has_permissions(moderate_members=True)
     @app_commands.checks.bot_has_permissions(moderate_members=True)
     async def jaahy(self, interaction: discord.Interaction, jasen: discord.Member, minuutit: int, syy: str = "Ei syytä annettu"):
+        # Estetään itsensä tai ylempien rankaiseminen
+        if jasen == interaction.user:
+            return await interaction.response.send_message("❌ Et voi laittaa itseäsi jäähylle.", ephemeral=True)
+        
         if jasen.top_role >= interaction.guild.me.top_role:
             return await interaction.response.send_message("❌ Roolini ei riitä tämän käyttäjän muokkaamiseen.", ephemeral=True)
         
@@ -57,7 +65,7 @@ class Moderointi(commands.Cog):
         if jasen.top_role >= interaction.guild.me.top_role:
             return await interaction.response.send_message("❌ En voi bännätä henkilöä, jolla on sama tai korkeampi rooli.", ephemeral=True)
         
-        if poista_viestit_paivilta < 0 or poista_viestit_paivilta > 7:
+        if not 0 <= poista_viestit_paivilta <= 7:
             return await interaction.response.send_message("❌ Voit poistaa viestejä vain 0-7 päivän ajalta.", ephemeral=True)
 
         try:
@@ -67,23 +75,20 @@ class Moderointi(commands.Cog):
             await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
 
     # === BANNIEN POISTO (UNBAN) ===
-    @app_commands.command(name="unban", description="🔓 Poista porttikielto (ID tai Nimi#0000)")
+    @app_commands.command(name="unban", description="🔓 Poista porttikielto ID:llä")
     @app_commands.checks.has_permissions(ban_members=True)
     @app_commands.checks.bot_has_permissions(ban_members=True)
-    async def unban(self, interaction: discord.Interaction, kayttaja: str):
+    async def unban(self, interaction: discord.Interaction, kayttaja_id: str):
         await interaction.response.defer()
         
-        found = False
-        async for ban_entry in interaction.guild.bans():
-            user = ban_entry.user
-            if kayttaja == str(user.id) or kayttaja.lower() == str(user).lower():
-                await interaction.guild.unban(user)
-                await interaction.followup.send(f"🔓 Porttikielto poistettu käyttäjältä **{user.name}**.")
-                found = True
-                break
-        
-        if not found:
-            await interaction.followup.send(f"❌ Käyttäjää `{kayttaja}` ei löytynyt bännättyjen listalta.")
+        try:
+            user = await self.bot.fetch_user(int(kayttaja_id))
+            await interaction.guild.unban(user)
+            await interaction.followup.send(f"🔓 Porttikielto poistettu käyttäjältä **{user.name}**.")
+        except (ValueError, discord.NotFound):
+            await interaction.followup.send(f"❌ Käyttäjää ID:llä `{kayttaja_id}` ei löytynyt bännättyjen listalta.")
+        except Exception as e:
+            await interaction.followup.send(f"❌ Tapahtui virhe: {e}")
 
     # === VIRHEIDEN KÄSITTELY ===
     @tyhjenna.error
@@ -95,7 +100,7 @@ class Moderointi(commands.Cog):
         if isinstance(error, app_commands.MissingPermissions):
             msg = "❌ Sinulla ei ole oikeuksia tähän komentoon!"
         elif isinstance(error, app_commands.BotMissingPermissions):
-            msg = "❌ Minulta puuttuu oikeudet suorittaa tämä toiminto!"
+            msg = "❌ Minulta puuttuu oikeudet suorittaa tämä toiminto! Varmista, että roolini on tarpeeksi korkealla."
         else:
             msg = f"❌ Tapahtui odottamaton virhe: {error}"
 

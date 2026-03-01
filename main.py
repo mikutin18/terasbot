@@ -20,7 +20,7 @@ PORT = int(os.getenv("PORT", 8080))
 TWITCH_CLIENT_ID = os.getenv("TWITCH_ID")
 TWITCH_CLIENT_SECRET = os.getenv("TWITCH_SECRET")
 APP_URL = os.getenv("APP_URL")
-ADMIN_LOGI_ID = os.getenv("ADMIN_LOGI_ID") # Discord-kanavan ID lokitusta varten
+ADMIN_LOGI_ID = os.getenv("ADMIN_LOGI_ID")
 
 class TerasBot(commands.AutoShardedBot):
     def __init__(self):
@@ -38,7 +38,7 @@ class TerasBot(commands.AutoShardedBot):
             try:
                 kanava = self.get_channel(int(ADMIN_LOGI_ID))
                 if kanava:
-                    embed = discord.Embed(description=viesti, color=discord.Color.blue())
+                    embed = discord.Embed(description=viesti, color=0x2d55ff)
                     await kanava.send(embed=embed)
             except Exception as e:
                 logger.error(f"Virhe admin-lokiviestin lähetyksessä: {e}")
@@ -55,7 +55,7 @@ class TerasBot(commands.AutoShardedBot):
                 else:
                     await self.admin_log(f"❌ **Twitch-virhe:** Tokenin haku epäonnistui (Status: {resp.status})")
         except Exception as e:
-            await self.admin_log(f"❌ **Yhteysvirhe:** Twitch-yhteys pätkii: {e}")
+            logger.error(f"Virhe Twitch-tokenin haussa: {e}")
 
     async def subscribe_twitch(self, user_id):
         """Tilaa Live ja Offline tapahtumat Twitchiltä."""
@@ -79,9 +79,10 @@ class TerasBot(commands.AutoShardedBot):
                 }
             }
             async with self.session.post("https://api.twitch.tv/helix/eventsub/subscriptions", json=payload, headers=headers) as resp:
-                if resp.status != 202:
-                    error_text = await resp.text()
-                    logger.error(f"Tilausvirhe: {error_text}")
+                if resp.status == 202:
+                    logger.info(f"🔔 Tilattu {sub_type} käyttäjälle {user_id}")
+                else:
+                    logger.error(f"❌ Tilausvirhe: {await resp.text()}")
 
     async def setup_hook(self):
         if self.session is None: self.session = aiohttp.ClientSession()
@@ -98,7 +99,11 @@ class TerasBot(commands.AutoShardedBot):
         if os.path.exists('./cogs'):
             for filename in os.listdir('./cogs'):
                 if filename.endswith('.py'):
-                    await self.load_extension(f'cogs.{filename[:-3]}')
+                    try:
+                        await self.load_extension(f'cogs.{filename[:-3]}')
+                        logger.info(f"⚙️ Ladattu ratas: {filename}")
+                    except Exception as e:
+                        logger.error(f"❌ Virhe ladattaessa {filename}: {e}")
 
         await self.tree.sync()
 
@@ -131,7 +136,7 @@ class TerasBot(commands.AutoShardedBot):
                 await self.admin_log(f"📺 **Twitch:** {user_name} aloitti striimin.")
                 await twitch_cog.send_live_notification(event)
             elif sub_type == "stream.offline":
-                await self.admin_log(f"🌑 **Twitch:** {user_id} lopetti. Poistetaan ilmoitus.")
+                await self.admin_log(f"🌑 **Twitch:** Striimaaja (ID: {user_id}) lopetti. Poistetaan ilmoitus.")
                 await twitch_cog.remove_offline_notification(user_id)
 
         return web.Response(status=200)

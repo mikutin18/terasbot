@@ -3,6 +3,92 @@ from discord.ext import commands
 from discord import app_commands
 from PIL import Image, ImageDraw, ImageFont
 import io
+import os
+
+class Welcome(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+
+    @app_commands.command(name="testaa_tervetuloa", description="🧪 Simuloi tervetuloviestin lähetystä")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_tervetuloa(self, interaction: discord.Interaction):
+        """Tämä komento pakottaa tervetuloviestin näkyviin heti."""
+        await interaction.response.defer(ephemeral=True)
+        # Kutsutaan suoraan logiikkaa
+        await self.send_welcome_message(interaction.user)
+        await interaction.followup.send("✅ Tervetulotesti suoritettu!")
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member):
+        """Automaattinen viesti kun joku oikeasti liittyy."""
+        await self.send_welcome_message(member)
+
+    async def send_welcome_message(self, member):
+        # HUOM: Käytetään samoja avaimia kuin Admin-moduulissa!
+        config = await self.bot.config_col.find_one({"guild_id": member.guild.id})
+        if not config or "welcome_channel_id" not in config:
+            return
+
+        kanava = member.guild.get_channel(int(config["welcome_channel_id"]))
+        if not kanava: 
+            return
+
+        try:
+            # --- Kuvankäsittely (Kuten aiemmassa toimivassa koodissasi) ---
+            width, height = 1000, 400
+            base = Image.new('RGBA', (width, height), (25, 25, 30, 255))
+            draw = ImageDraw.Draw(base)
+            
+            font_paths = ["ARIAL.TTF", "arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+            f_path = next((p for p in font_paths if os.path.exists(p)), None)
+            f_iso = ImageFont.truetype(f_path, 45) if f_path else ImageFont.load_default()
+            f_nimi = ImageFont.truetype(f_path, 65) if f_path else ImageFont.load_default()
+
+            # Piirretään grafiikka (Sivupalkki ja tekstit)
+            draw.rectangle([0, 0, 35, height], fill=(45, 85, 255, 255))
+            
+            # Avatar
+            av_bytes = await member.display_avatar.with_format("png").read()
+            av_img = Image.open(io.BytesIO(av_bytes)).convert("RGBA").resize((240, 240))
+            base.paste(av_img, (100, 80)) # Yksinkertaistettu testiä varten
+
+            draw.text((380, 110), "TERVETULOA", font=f_iso, fill=(45, 85, 255))
+            draw.text((380, 170), member.name.upper(), font=f_nimi, fill="white")
+
+            out = io.BytesIO()
+            base.save(out, format="PNG")
+            out.seek(0)
+
+            # --- Nappien haku tietokannasta ---
+            # Käytetään RooliValinta-näkymää (varmista että se on määritelty)
+            from cogs.welcome_views import RooliValinta 
+            view = RooliValinta(
+                member_role_id=config.get("member_role_id"), 
+                streamer_role_id=config.get("streamer_role_id")
+            )
+
+            embed = discord.Embed(
+                title=f"👋 Tervetuloa kotiin, {member.display_name}!",
+                description=f"Kiva saada sinut mukaan **{member.guild.name}** -palvelimelle! ✨\n\nOlet palvelimen **{member.guild.member_count}**. jäsen.",
+                color=0x2d55ff
+            )
+            embed.set_image(url="attachment://welcome.png")
+
+            await kanava.send(
+                file=discord.File(out, filename="welcome.png"),
+                embed=embed,
+                view=view
+            )
+
+        except Exception as e:
+            print(f"Virhe tervetuloviestissä: {e}")
+
+async def setup(bot):
+    await bot.add_cog(Welcome(bot))import discord
+from discord.ext import commands
+from discord import app_commands
+from PIL import Image, ImageDraw, ImageFont
+import io
 
 # --- ROOLINAPPI (JÄSEN-NAPPI) ---
 class RooliNappi(discord.ui.View):
@@ -243,4 +329,5 @@ class Welcome(commands.Cog):
 async def setup(bot):
     await bot.add_cog(Welcome(bot))
     bot.add_view(RooliValinta())
+
 

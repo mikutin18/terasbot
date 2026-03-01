@@ -49,12 +49,12 @@ class Admin(commands.Cog):
         await self.bot.close()
         os.execv(sys.executable, ['python'] + sys.argv)
 
-    @app_commands.command(name="synkkaa", description="🔄 Synkronoi slash-komennot")
+    @app_commands.command(name="synkkaa", description="🔄 Pakota slash-komentojen päivitys")
     @app_commands.checks.has_permissions(administrator=True)
     async def synkkaa(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         synced = await self.bot.tree.sync()
-        await interaction.followup.send(f"✅ Synkronoitu `{len(synced)}` komentoa!", ephemeral=True)
+        await interaction.followup.send(f"✅ Synkronoitu `{len(synced)}` komentoa! Vanhat komennot pitäisi nyt poistua listalta.", ephemeral=True)
 
     # --- ASETUKSET ---
 
@@ -76,9 +76,9 @@ class Admin(commands.Cog):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"member_role_id": rooli.id}}, upsert=True)
         await interaction.response.send_message(f"✅ Jäsenrooli asetettu: {rooli.name}")
 
-    # --- TESTAUS (VAIN YKSI KPL) ---
+    # --- TESTAUS ---
 
-    @app_commands.command(name="testaa_tervehdys", description="🧪 Simuloi tervetuloviestin lähetystä")
+    @app_commands.command(name="testaa_tervehdys", description="🧪 Simuloi tervetuloviestiä")
     @app_commands.checks.has_permissions(administrator=True)
     async def testaa_tervehdys(self, interaction: discord.Interaction):
         welcome_cog = self.bot.get_cog("Welcome")

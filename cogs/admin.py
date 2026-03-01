@@ -8,68 +8,64 @@ class Admin(commands.Cog):
 
     @app_commands.command(name="ohje", description="📖 Näytä botin kattava käyttöohje")
     async def ohje(self, interaction: discord.Interaction):
-        # Luodaan pääembed
         embed = discord.Embed(
             title="🚀 TeräsBot - Hallintapaneeli",
-            description="Tervetuloa käyttämään TeräsBottia! Alla on listattu kaikki komennot kategorioittain.",
+            description="Tässä on listattu jokainen palvelimelta löytyvä komento kategorioittain.",
             color=discord.Color.blue()
         )
         
-        # Lisätään pikkukuva (serverin iconi) jos mahdollista
         if interaction.guild.icon:
             embed.set_thumbnail(url=interaction.guild.icon.url)
 
-        # OSION 1: MODEROINTI
+        # MODEROINTI (Kuvien perusteella: tyhjenna, jaahy, banni, unban, potki, vankila)
         embed.add_field(
-            name="🛡️ Moderointi & Turvallisuus",
+            name="🛡️ Moderointi",
             value=(
-                "`/tyhjenna` - Poista viestejä\n"
-                "`/jaahy` - Anna timeoutia\n"
-                "`/banni` / `/unban` - Porttikieltohallinta\n"
-                "`/kick` - Potki käyttäjä\n"
-                "`/vankila` - Heitä tyrmään"
+                "`/tyhjenna` • `/jaahy` • `/banni` • `/unban`\n"
+                "`/potki` • `/vankila`"
             ),
             inline=False
         )
 
-        # OSIO 2: STRIIMAUS
+        # STRIIMAUS (Kuvien perusteella: twitch_lisaa, twitch_lista, kick_lisaa, kick_lista, poista)
         embed.add_field(
-            name="🎥 Striimaus & Ilmoitukset",
+            name="🎥 Striimaus",
             value=(
-                "`/twitch_lisaa` / `/twitch_lista` - Twitch-seuranta\n"
-                "`/kick_lisaa` / `/kick_lista` - Kick.com-seuranta\n"
-                "`/poista` - Poista seuranta"
+                "`/twitch_lisaa` • `/twitch_lista`\n"
+                "`/kick_lisaa` • `/kick_lista` • `/poista`"
             ),
             inline=False
         )
 
-        # OSIO 3: ADMIN & ASETUKSET
+        # ADMIN & SETUP (Kuvien perusteella: aseta_tervetuloa, aseta_jasenrooli, aseta_tikettipiste, aseta_ehdotuskanava, aseta_kysymyskanava, massaroolitus)
         embed.add_field(
-            name="⚙️ Järjestelmäasetukset",
+            name="⚙️ Admin & Asetukset",
             value=(
-                "`/aseta_tervetuloa` - Tervetulokanava\n"
-                "`/aseta_jasenrooli` - Automaattirooli\n"
-                "`/aseta_tikettipiste` - Tikettijärjestelmä\n"
-                "`/aseta_ehdotuskanava` - Ehdotukset\n"
-                "`/massaroolitus` - Hallitse rooleja"
+                "`/aseta_tervetuloa` • `/aseta_jasenrooli`\n"
+                "`/aseta_tikettipiste` • `/aseta_ehdotuskanava`\n"
+                "`/aseta_kysymyskanava` • `/massaroolitus`"
             ),
             inline=False
         )
 
-        # OSIO 4: EKSTRAT & TESTAUS
+        # EKSTRAT & APU (Kuvien perusteella: kysely, kysy_nyt, ehdota, tikettipaneeli, sulje_tiketti, roolilista)
         embed.add_field(
-            name="🛠️ Työkalut & Testit",
+            name="🛠️ Ekstrat & Apu",
             value=(
-                "`/kysely` / `/kysy_nyt` - Kyselyt\n"
-                "`/ehdota` - Lähetä ehdotus\n"
-                "`/tikettipaneeli` - Luo tikettinappi\n"
-                "`/testaa_tervetuloa` - Testaa Welcome-kortti\n"
-                "`/testaa_tietokanta` - DB Status"
+                "`/kysely` • `/kysy_nyt` • `/ehdota`\n"
+                "`/tikettipaneeli` • `/sulje_tiketti` • `/roolilista`"
             ),
             inline=False
         )
 
-        embed.set_footer(text=f"Pyynnöstä: {interaction.user.display_name} • TeräsBot v3.0", icon_url=interaction.user.display_avatar.url)
+        # TESTAUS
+        embed.add_field(
+            name="🧪 Kehitys & Testaus",
+            value="`/testaa_tervetuloa` • `/testaa_tietokanta`",
+            inline=False
+        )
+
+        embed.set_footer(text=f"TeräsBot • Pysyy hereillä puhtaalla kofeiinilla ⚡")
         
         await interaction.response.send_message(embed=embed)
 

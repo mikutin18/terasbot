@@ -3,6 +3,114 @@ from discord.ext import commands
 from discord import app_commands
 from PIL import Image, ImageDraw, ImageFont
 import io
+
+# --- ROOLINAPPI (JÄSEN-NAPPI) ---
+class RooliNappi(discord.ui.View):
+    def __init__(self, rooli_id: int):
+        super().__init__(timeout=None) # Pysyvä näkymä
+        self.rooli_id = rooli_id
+
+    @discord.ui.button(label="Ryhdy Jäseneksi", style=discord.ButtonStyle.success, custom_id="jasen_nappi_pysyva", emoji="✅")
+    async def ota_rooli(self, interaction: discord.Interaction, button: discord.ui.Button):
+        rooli = interaction.guild.get_role(self.rooli_id)
+        
+        if not rooli:
+            return await interaction.response.send_message("❌ Roolia ei löydy. Ota yhteys ylläpitoon.", ephemeral=True)
+
+        if rooli in interaction.user.roles:
+            await interaction.user.remove_roles(rooli)
+            await interaction.response.send_message(f"👋 Rooli **{rooli.name}** poistettu.", ephemeral=True)
+        else:
+            await interaction.user.add_roles(rooli)
+            await interaction.response.send_message(f"🎉 Tervetuloa! Sinulle on annettu rooli: **{rooli.name}**", ephemeral=True)
+
+# --- TERVETULOA-MODUULI ---
+class Welcome(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+
+    @app_commands.command(name="aseta_tervetuloa", description="🖼️ Aseta kanava tervetuloviesteille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_welcome(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.db.config.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"welcome_channel": kanava.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Tervetuloviestit ohjattu kanavalle: {kanava.mention}")
+
+    @app_commands.command(name="aseta_jasenrooli", description="🎭 Aseta rooli jonka Jäsen-nappi antaa")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_role(self, interaction: discord.Interaction, rooli: discord.Role):
+        await self.bot.db.config.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"member_role_id": rooli.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Jäsen-rooliksi asetettu: **{rooli.name}**. Voit nyt luoda napin komennolla `/luo_jasennappi`.")
+
+    @app_commands.command(name="luo_jasennappi", description="🔘 Luo viesti jossa on Jäsen-roolinappi")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def create_button(self, interaction: discord.Interaction):
+        data = await self.bot.db.config.find_one({"guild_id": interaction.guild.id})
+        if not data or "member_role_id" not in data:
+            return await interaction.response.send_message("❌ Aseta ensin rooli komennolla `/aseta_jasenrooli`.", ephemeral=True)
+
+        rooli_id = data["member_role_id"]
+        embed = discord.Embed(
+            title="Tervetuloa yhteisöön!",
+            description="Paina alla olevaa nappia saadaksesi jäsenroolin ja päästäksesi palvelimelle.",
+            color=discord.Color.green()
+        )
+        await interaction.channel.send(embed=embed, view=RooliNappi(rooli_id))
+        await interaction.response.send_message("✅ Jäsen-nappi luotu!", ephemeral=True)
+
+    @app_commands.command(name="testaa_tervetuloa", description="📸 Testaa miltä tervetulokuva näyttää")
+    async def test_welcome(self, interaction: discord.Interaction):
+        await interaction.response.send_message("🔄 Luodaan testikuvaa...", ephemeral=True)
+        self.bot.dispatch("member_join", interaction.user)
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member):
+        data = await self.bot.db.config.find_one({"guild_id": member.guild.id})
+        if not data or "welcome_channel" not in data: return
+        
+        channel = member.guild.get_channel(data["welcome_channel"])
+        if not channel: return
+
+        # Kuvankäsittely
+        try:
+            # Luodaan tausta (tumma teema)
+            background = Image.new('RGB', (1000, 400), color=(44, 47, 51))
+            draw = ImageDraw.Draw(background)
+            
+            # Yritetään ladata fontti, käytetään oletusta jos ei löydy
+            try:
+                font_iso = ImageFont.truetype("ARIAL.TTF", 80)
+                font_pieni = ImageFont.truetype("ARIAL.TTF", 50)
+            except:
+                font_iso = ImageFont.load_default()
+                font_pieni = ImageFont.load_default()
+            
+            draw.text((300, 130), "TERVETULOA!", fill=(255, 255, 255), font=font_iso)
+            draw.text((300, 220), f"{member.name}", fill=(255, 204, 0), font=font_pieni)
+
+            with io.BytesIO() as image_binary:
+                background.save(image_binary, 'PNG')
+                image_binary.seek(0)
+                await channel.send(
+                    content=f"👋 Tervetuloa palvelimelle {member.mention}!",
+                    file=discord.File(fp=image_binary, filename='welcome.png')
+                )
+        except Exception as e:
+            print(f"Virhe tervetulokuvan luonnissa: {e}")
+
+async def setup(bot):
+    await bot.add_cog(Welcome(bot))import discord
+from discord.ext import commands
+from discord import app_commands
+from PIL import Image, ImageDraw, ImageFont
+import io
 import os
 
 # --- NAPPINÄKYMÄ (View) ---
@@ -135,3 +243,4 @@ class Welcome(commands.Cog):
 async def setup(bot):
     await bot.add_cog(Welcome(bot))
     bot.add_view(RooliValinta())
+

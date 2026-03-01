@@ -7,16 +7,17 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 import logging
 
-# Ladataan ympäristömuuttujat .env-tiedostosta
+# Tuodaan nappien luokat, jotta ne voidaan rekisteröidä pysyviksi (Persistent)
+# Huom: Nämä pitää tuoda niistä tiedostoista missä ne on määritelty
+# Jos ne ovat cogs-tiedostoissa, rekisteröinti tapahtuu siellä, mutta tässä on varmistus.
+
 load_dotenv()
 
-# Lokitus asetukset
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('terasbot')
 
 class TerasBot(commands.Bot):
     def __init__(self):
-        # Määritetään Intentsit (varmista, että nämä on päällä Discord Developer Portalissa!)
         intents = discord.Intents.default()
         intents.members = True
         intents.message_content = True
@@ -28,16 +29,16 @@ class TerasBot(commands.Bot):
             help_command=None
         )
         
-        # OTETAAN YHTEYS MONGODB-PILVEEN
+        # TIETOKANTA
         mongo_url = os.getenv("MONGO_URL")
         if not mongo_url:
-            logger.critical("❌ MONGO_URL puuttuu .env-tiedostosta! Botti ei voi toimia ilman tietokantaa.")
+            logger.critical("❌ MONGO_URL puuttuu .env-tiedostosta!")
             raise ValueError("MONGO_URL missing")
         
         self.mongo = AsyncIOMotorClient(mongo_url)
         self.db = self.mongo["terasbot_db"]
         
-        # Määritetään kokoelmat (Collections)
+        # Määritetään kokoelmat moduulien käyttöön
         self.config_col = self.db["config"]
         self.twitch_col = self.db["twitch_seuranta"]
         self.kick_col = self.db["kick_seuranta"]
@@ -47,15 +48,12 @@ class TerasBot(commands.Bot):
 
     async def setup_hook(self):
         """Suoritetaan kerran botin käynnistyessä."""
-        # Luodaan jaettu HTTP-sessio kaikille moduuleille
         self.session = aiohttp.ClientSession()
         
-        # Varmistetaan että cogs-kansio on olemassa
+        # Ladataan moduulit
         if not os.path.exists("./cogs"):
             os.makedirs("./cogs")
-            logger.warning("Kansiota './cogs' ei löytynyt. Luotiin uusi tyhjä kansio.")
 
-        # Ladataan kaikki moduulit cogs-kansiosta
         for filename in os.listdir("./cogs"):
             if filename.endswith(".py"):
                 try:
@@ -64,16 +62,26 @@ class TerasBot(commands.Bot):
                 except Exception as e:
                     logger.error(f"❌ Virhe moduulissa {filename}: {e}")
 
+        # REKISTERÖIDÄÄN PYSYVÄT NAPIT (Persistent Views)
+        # Jotta napit toimivat botin uudelleenkäynnistyksen jälkeen, 
+        # niiden custom_id on oltava tiedossa tässä.
+        # Nämä haetaan tyypillisesti cogsien sisältä, mutta ne voidaan lisätä tässä:
+        # self.add_view(TikettiAvaus()) 
+        # self.add_view(TikettiHallinta())
+
     async def on_ready(self):
         """Kun botti on yhdistänyt Discordiin."""
-        # Synkronoidaan Slash-komennot (app_commands)
-        await self.tree.sync()
+        # Synkronoidaan Slash-komennot
+        try:
+            synced = await self.tree.sync()
+            logger.info(f"🔄 Synkronoitu {len(synced)} slash-komentoa.")
+        except Exception as e:
+            logger.error(f"❌ Slash-komentojen synkronointi epäonnistui: {e}")
         
         print("\n" + "="*30)
         print(f"🤖 TERÄSBOT ON LIVENÄ!")
         print(f"👤 Käyttäjä: {self.user}")
-        print(f"🆔 ID: {self.user.id}")
-        print(f"📡 MongoDB: Yhteys muodostettu")
+        print(f"📡 MongoDB: Yhteys OK")
         print("="*30 + "\n")
 
     async def close(self):

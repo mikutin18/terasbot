@@ -1,32 +1,40 @@
 import discord
 from discord.ext import commands
-from discord import app_commands
 from PIL import Image, ImageDraw, ImageFont
 import io
 import os
 
 # --- 1. ROOLINAPIT (Näkymä) ---
 class RooliValinta(discord.ui.View):
-    def __init__(self, member_role_id=None, streamer_role_id=None):
+    def __init__(self, bot):
         super().__init__(timeout=None) # Pysyvä näkymä
-        self.member_role_id = member_role_id
-        self.streamer_role_id = streamer_role_id
+        self.bot = bot
 
     @discord.ui.button(label="Ota Jäsen-rooli ✨", style=discord.ButtonStyle.success, custom_id="nappi_jasen")
     async def jasen_nappi(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self.toggle_rooli(interaction, self.member_role_id, "jäsen")
+        await self.toggle_rooli(interaction, "member_role_id")
 
     @discord.ui.button(label="Ota Striimaaja-rooli 🎥", style=discord.ButtonStyle.primary, custom_id="nappi_striimaaja")
     async def striimaaja_nappi(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self.toggle_rooli(interaction, self.streamer_role_id, "striimaaja")
+        await self.toggle_rooli(interaction, "streamer_role_id")
 
-    async def toggle_rooli(self, interaction, role_id, nimi):
-        if not role_id:
-            return await interaction.response.send_message(f"❌ {nimi.capitalize()}-roolia ei ole määritetty hallintapaneelista.", ephemeral=True)
+    async def toggle_rooli(self, interaction, config_key):
+        """Hakee roolin dynaamisesti tietokannasta ja antaa/poistaa sen."""
+        # Haetaan tuorein konfiguraatio klikkaushetkellä
+        config = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
         
+        if not config or config_key not in config:
+            return await interaction.response.send_message(
+                "❌ Tätä roolia ei ole vielä määritetty hallintapaneelista.", ephemeral=True
+            )
+        
+        role_id = config[config_key]
         rooli = interaction.guild.get_role(int(role_id))
+        
         if not rooli:
-            return await interaction.response.send_message("❌ Roolia ei löytynyt palvelimelta. Tarkista asetukset.", ephemeral=True)
+            return await interaction.response.send_message(
+                "❌ Määritettyä roolia ei löytynyt palvelimelta.", ephemeral=True
+            )
         
         if rooli in interaction.user.roles:
             await interaction.user.remove_roles(rooli)
@@ -40,8 +48,6 @@ class Welcome(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    # Ylimääräinen testaa_tervetuloa poistettu tästä (löytyy admin.py:stä)
-
     @commands.Cog.listener()
     async def on_member_join(self, member):
         """Automaattinen lähetys kun uusi jäsen liittyy."""
@@ -49,7 +55,6 @@ class Welcome(commands.Cog):
 
     async def send_welcome_message(self, member):
         """Generoi tervetulokuvan ja lähettää viestin nappeineen."""
-        # Haetaan asetukset tietokannasta
         config = await self.bot.config_col.find_one({"guild_id": member.guild.id})
         if not config or "welcome_channel_id" not in config:
             return
@@ -61,55 +66,55 @@ class Welcome(commands.Cog):
         try:
             # --- Kuvankäsittely ---
             width, height = 1000, 400
-            base = Image.new('RGBA', (width, height), (25, 25, 30, 255))
-            draw = ImageDraw.Draw(base)
-            
-            # Fonttien haku järjestelmästä
-            f_path = next((p for p in ["ARIAL.TTF", "arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if os.path.exists(p)), None)
-            f_iso = ImageFont.truetype(f_path, 45) if f_path else ImageFont.load_default()
-            f_nimi = ImageFont.truetype(f_path, 65) if f_path else ImageFont.load_default()
+            # Käytetään with-lausetta resurssien hallintaan
+            with Image.new('RGBA', (width, height), (25, 25, 30, 255)) as base:
+                draw = ImageDraw.Draw(base)
+                
+                # Fonttien haku (Arial tai järjestelmän oletus)
+                f_path = next((p for p in ["ARIAL.TTF", "arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if os.path.exists(p)), None)
+                f_iso = ImageFont.truetype(f_path, 45) if f_path else ImageFont.load_default()
+                f_nimi = ImageFont.truetype(f_path, 65) if f_path else ImageFont.load_default()
 
-            # Sininen korostuspalkki vasemmalla
-            draw.rectangle([0, 0, 35, height], fill=(45, 85, 255, 255))
-            
-            # Avatarin haku
-            av_bytes = await member.display_avatar.with_format("png").read()
-            av_img = Image.open(io.BytesIO(av_bytes)).convert("RGBA").resize((240, 240))
-            base.paste(av_img, (100, 80), av_img) 
+                # Tyylikäs sininen palkki
+                draw.rectangle([0, 0, 35, height], fill=(45, 85, 255, 255))
+                
+                # Avatarin haku ja sijoitus
+                av_bytes = await member.display_avatar.with_format("png").read()
+                with Image.open(io.BytesIO(av_bytes)).convert("RGBA").resize((240, 240)) as av_img:
+                    base.paste(av_img, (100, 80), av_img) 
 
-            # Tekstien piirtäminen
-            draw.text((380, 110), "TERVETULOA", font=f_iso, fill=(45, 85, 255))
-            u_name = member.name.upper()
-            draw.text((380, 170), u_name[:15], font=f_nimi, fill="white")
-            draw.text((380, 260), f"Olet palvelimen {member.guild.member_count}. jäsen.", font=f_iso, fill=(200, 200, 200))
+                # Tekstit
+                draw.text((380, 110), "TERVETULOA", font=f_iso, fill=(45, 85, 255))
+                draw.text((380, 170), member.name.upper()[:15], font=f_nimi, fill="white")
+                draw.text((380, 260), f"Olet palvelimen {member.guild.member_count}. jäsen.", font=f_iso, fill=(200, 200, 200))
 
-            out = io.BytesIO()
-            base.save(out, format="PNG")
-            out.seek(0)
+                # Tallennus muistiin
+                out = io.BytesIO()
+                base.save(out, format="PNG")
+                out.seek(0)
 
-            # --- Viestin lähetys ---
-            view = RooliValinta(
-                member_role_id=config.get("member_role_id"), 
-                streamer_role_id=config.get("streamer_role_id")
-            )
+                # --- Viestin lähetys ---
+                # Luodaan näkymä ja välitetään bot-olio ID-hakuja varten
+                view = RooliValinta(self.bot)
 
-            embed = discord.Embed(
-                title=f"👋 Tervetuloa, {member.display_name}!",
-                description=f"Kiva saada sinut mukaan **{member.guild.name}**-palvelimelle! ✨\n\nVoit ottaa rooleja alla olevista napeista.",
-                color=0x2d55ff
-            )
-            embed.set_image(url="attachment://welcome.png")
+                embed = discord.Embed(
+                    title=f"👋 Tervetuloa, {member.display_name}!",
+                    description=f"Kiva saada sinut mukaan **{member.guild.name}**-palvelimelle! ✨\n\nVoit ottaa rooleja alla olevista napeista.",
+                    color=0x2d55ff
+                )
+                embed.set_image(url="attachment://welcome.png")
 
-            await kanava.send(
-                file=discord.File(out, filename="welcome.png"),
-                embed=embed,
-                view=view
-            )
+                await kanava.send(
+                    file=discord.File(out, filename="welcome.png"),
+                    embed=embed,
+                    view=view
+                )
+                out.close()
 
         except Exception as e:
             print(f"⚠️ Virhe tervetuloviestin generoinnissa: {e}")
 
 async def setup(bot):
     await bot.add_cog(Welcome(bot))
-    # Rekisteröidään napit pysyviksi
-    bot.add_view(RooliValinta())
+    # Rekisteröidään napit pysyviksi heti käynnistyksessä
+    bot.add_view(RooliValinta(bot))

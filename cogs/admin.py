@@ -10,36 +10,33 @@ class Admin(commands.Cog):
 
     @app_commands.command(name="ohje", description="📖 Näytä botin käyttöohjeet")
     async def ohje(self, interaction: discord.Interaction):
-        """Palauttaa botin ohjekirjan kuvien mukailla tyylillä."""
+        """Näyttää kuvien mukaisen hallintapaneelin."""
         embed = discord.Embed(
             title="🤖 TeräsBot - Ohjekirja", 
-            description="Tässä on listaus botin nykyisistä ominaisuuksista ja komennoista!\nKaikki komennot aloitetaan vinoviivalla `/` .",
+            description="Tässä on listaus botin nykyisistä ominaisuuksista!\nKaikki komennot alkavat vinoviivalla `/` .",
             color=discord.Color.blue()
         )
-        
         if self.bot.user.avatar:
             embed.set_thumbnail(url=self.bot.user.avatar.url)
 
-        embed.add_field(name="🛡️ Moderointi (Ylläpito)", value=(
-            "**/tyhjenna [määrä]** - Siivoa chatista viestejä\n"
-            "**/jaahy [jäsen]** - Laita käyttäjä jäähylle\n"
-            "**/potki [jäsen]** - Poista käyttäjä palvelimelta"
-        ), inline=False)
-
-        embed.add_field(name="⚙️ Asetukset (Admin)", value=(
-            "**/aseta_tervetuloa** - Mihin tervetuloviestit menevät\n"
-            "**/aseta_jasenrooli** - Rooli jonka Jäsen-nappi antaa\n"
-            "**/synkkaa** - Päivitä komennot Discordiin 🔄"
-        ), inline=False)
-
-        embed.add_field(name="🎥 Striimi-ilmoitukset", value=(
-            "**/twitch_lisaa** - Lisää Twitch-seuranta\n"
-            "**/kick_lisaa** - Lisää Kick-seuranta\n"
-            "**/twitch_lista** / **/kick_lista** - Näytä ketä seurataan"
-        ), inline=False)
-
-        embed.set_footer(text="TeräsBot • Pysyy hereillä puhtaalla kofeiinilla ⚡")
+        embed.add_field(name="🛡️ Moderointi", value="`/tyhjenna`, `/jaahy`, `/potki`", inline=False)
+        embed.add_field(name="⚙️ Asetukset", value="`/aseta_tervetuloa`, `/aseta_jasenrooli`, `/synkkaa`", inline=False)
+        embed.add_field(name="🎥 Striimit", value="`/twitch_lisaa`, `/kick_lisaa`, `/twitch_lista`", inline=False)
+        embed.add_field(name="🛠️ Työkalut", value="`/testaa_tervetuloa`, `/restart`", inline=False)
+        
         await interaction.response.send_message(embed=embed)
+
+    @app_commands.command(name="testaa_tervetuloa", description="🧪 Testaa tervetuloviestiä ja kuvaa")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_tervetuloa(self, interaction: discord.Interaction):
+        """Kutsuu welcome.py:n lähetysfunktiota manuaalisesti."""
+        await interaction.response.send_message("🔄 Generoidaan testiä...", ephemeral=True)
+        
+        welcome_cog = self.bot.get_cog("Welcome")
+        if welcome_cog:
+            await welcome_cog.send_welcome_message(interaction.user)
+        else:
+            await interaction.followup.send("❌ Welcome-moduulia ei löytynyt.", ephemeral=True)
 
     @app_commands.command(name="synkkaa", description="🔄 Päivitä botin komennot Discordiin")
     @app_commands.checks.has_permissions(administrator=True)

@@ -6,9 +6,10 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 import logging
 
-# Ladataan ympäristömuuttujat
+# 1. Ladataan ympäristömuuttujat heti ensimmäisenä
 load_dotenv()
 
+# 2. Loggausasetukset
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('terasbot')
 
@@ -28,25 +29,38 @@ class TerasBot(commands.Bot):
     async def setup_hook(self):
         """Suoritetaan kerran botin käynnistyessä."""
         
-        # 1. TIETOKANTAYHTEYS
-        self.db_client = AsyncIOMotorClient(os.getenv("MONGODB_URI"))
-        self.db = self.db_client["terasbot_db"]
-        self.config_col = self.db["config"]
+        # TIETOKANTAYHTEYS
+        mongo_uri = os.getenv("MONGODB_URI")
         
-        logger.info("🗄️ Tietokantayhteys muodostettu.")
+        if not mongo_uri:
+            logger.critical("❌ MONGODB_URI puuttuu ympäristömuuttujista!")
+            return
 
-        # 2. DYNAAMINEN MODUULIEN LATAUS ALIKANSIOSTA
-        # Oletetaan, että kansion nimi on 'cogs'
+        try:
+            # Luodaan yhteys
+            self.db_client = AsyncIOMotorClient(mongo_uri)
+            # Pakotetaan yhteysyritys, jotta nähdään heti jos URI on väärä
+            await self.db_client.admin.command('ping')
+            
+            self.db = self.db_client["terasbot_db"]
+            self.config_col = self.db["config"]
+            logger.info("🗄️ Tietokantayhteys muodostettu onnistuneesti.")
+        except Exception as e:
+            logger.error(f"❌ Tietokantavirhe: {e}")
+            return
+
+        # MODUULIEN LATAUS ALIKANSIOSTA
         kansio = "cogs" 
-        
-        for filename in os.listdir(f'./{kansio}'):
-            if filename.endswith('.py') and not filename.startswith('__'):
-                try:
-                    # Muunnetaan tiedostonimi muotoon 'cogs.admin'
-                    await self.load_extension(f"{kansio}.{filename[:-3]}")
-                    logger.info(f"✅ Moduuli ladattu: {kansio}.{filename[:-3]}")
-                except Exception as e:
-                    logger.error(f"❌ Virhe moduulissa {filename}: {e}")
+        if os.path.exists(f'./{kansio}'):
+            for filename in os.listdir(f'./{kansio}'):
+                if filename.endswith('.py') and not filename.startswith('__'):
+                    try:
+                        await self.load_extension(f"{kansio}.{filename[:-3]}")
+                        logger.info(f"✅ Moduuli ladattu: {kansio}.{filename[:-3]}")
+                    except Exception as e:
+                        logger.error(f"❌ Virhe moduulissa {filename}: {e}")
+        else:
+            logger.warning(f"⚠️ Kansiota '{kansio}' ei löytynyt!")
 
     async def on_ready(self):
         logger.info(f"🚀 Botti on online: {self.user.name}")
@@ -54,9 +68,18 @@ class TerasBot(commands.Bot):
 
 # --- KÄYNNISTYS ---
 async def main():
+    # Varmistetaan että token löytyy
+    token = os.getenv("DISCORD_TOKEN")
+    if not token:
+        print("❌ DISCORD_TOKEN puuttuu asetuksista!")
+        return
+
     bot = TerasBot()
     async with bot:
-        await bot.start(os.getenv("DISCORD_TOKEN"))
+        await bot.start(token)
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        logger.info("👋 Botti sammutettu.")

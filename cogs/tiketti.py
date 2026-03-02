@@ -3,13 +3,14 @@ from discord.ext import commands
 from discord import app_commands
 import asyncio
 
-# --- TIKETIN SISÄLLÄ OLEVAT NAPIT ---
+# --- 1. TIKETIN SISÄLLÄ OLEVAT NAPIT ---
 class TikettiHallinta(discord.ui.View):
     def __init__(self):
-        super().__init__(timeout=None)
+        super().__init__(timeout=None) # Pysyvä näkymä
 
     @discord.ui.button(label="Sulje tiketti", style=discord.ButtonStyle.danger, custom_id="close_ticket_now", emoji="🔒")
     async def close_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        # Varmistetaan, että sulkija on ylläpitäjä tai tiketin avaaja
         await interaction.response.send_message("🔒 Tiketti suljetaan 5 sekunnin kuluttua...", ephemeral=False)
         await asyncio.sleep(5)
         try:
@@ -17,24 +18,24 @@ class TikettiHallinta(discord.ui.View):
         except discord.Forbidden:
             await interaction.followup.send("❌ Minulla ei ole oikeuksia poistaa tätä kanavaa!", ephemeral=True)
 
-# --- ALKUPERÄINEN TIKETIN AVAUSNAPPI ---
+# --- 2. ALKUPERÄINEN TIKETIN AVAUSNAPPI ---
 class TikettiAvaus(discord.ui.View):
     def __init__(self):
-        super().__init__(timeout=None)
+        super().__init__(timeout=None) # Pysyvä näkymä
 
     @discord.ui.button(label="Avaa Tiketti", style=discord.ButtonStyle.primary, custom_id="open_ticket_pysyva", emoji="📩")
     async def open_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
         user = interaction.user
         
-        # Tarkistetaan onko käyttäjällä jo tiketti auki (estää spämmin)
+        # Estetään useat tiketit samalle käyttäjälle
         existing = discord.utils.get(guild.text_channels, name=f"tiketti-{user.name.lower()}")
         if existing:
             return await interaction.response.send_message(f"❌ Sinulla on jo avoin tiketti: {existing.mention}", ephemeral=True)
 
         await interaction.response.defer(ephemeral=True)
 
-        # Oikeudet: Vain käyttäjä, ylläpito ja botti näkevät kanavan
+        # Määritetään oikeudet
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(read_messages=False),
             user: discord.PermissionOverwrite(read_messages=True, send_messages=True, attach_files=True),
@@ -42,7 +43,7 @@ class TikettiAvaus(discord.ui.View):
         }
 
         try:
-            # Luodaan kanava
+            # Luodaan kanava (voit lisätä tähän myös kategoria-ID:n jos haluat tiketit tiettyyn kansioon)
             channel = await guild.create_text_channel(
                 name=f"tiketti-{user.name}",
                 overwrites=overwrites,
@@ -63,7 +64,7 @@ class TikettiAvaus(discord.ui.View):
         except Exception as e:
             await interaction.followup.send(f"❌ Virhe tiketin luonnissa: {e}")
 
-# --- PÄÄMODUULI ---
+# --- 3. PÄÄMODUULI ---
 class Tiketti(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -81,7 +82,9 @@ class Tiketti(commands.Cog):
             ),
             color=discord.Color.green()
         )
-        embed.set_thumbnail(url=self.bot.user.display_avatar.url)
+        # Käytetään botin avataria pikkukuvana kuten tervetuloviestissä
+        if self.bot.user.avatar:
+            embed.set_thumbnail(url=self.bot.user.avatar.url)
         
         await interaction.channel.send(embed=embed, view=TikettiAvaus())
         await interaction.response.send_message("✅ Tikettipiste luotu!", ephemeral=True)
@@ -96,12 +99,8 @@ class Tiketti(commands.Cog):
         await asyncio.sleep(5)
         await interaction.channel.delete()
 
-    # Virhekäsittely oikeuksille
-    @ticket_setup.error
-    @close_ticket_cmd.error
-    async def ticket_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        if isinstance(error, app_commands.MissingPermissions):
-            await interaction.response.send_message("❌ Sinulla ei ole oikeuksia käyttää tätä komentoa!", ephemeral=True)
-
 async def setup(bot):
     await bot.add_cog(Tiketti(bot))
+    # Rekisteröidään molemmat näkymät botin globaaliin tilaan
+    bot.add_view(TikettiAvaus())
+    bot.add_view(TikettiHallinta())

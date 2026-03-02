@@ -10,7 +10,6 @@ class TikettiHallinta(discord.ui.View):
 
     @discord.ui.button(label="Sulje tiketti", style=discord.ButtonStyle.danger, custom_id="close_ticket_now", emoji="🔒")
     async def close_button(self, interaction: discord.Interaction, button: discord.ui.Button):
-        # Varmistetaan, että sulkija on ylläpitäjä tai tiketin avaaja
         await interaction.response.send_message("🔒 Tiketti suljetaan 5 sekunnin kuluttua...", ephemeral=False)
         await asyncio.sleep(5)
         try:
@@ -42,11 +41,18 @@ class TikettiAvaus(discord.ui.View):
             guild.me: discord.PermissionOverwrite(read_messages=True, send_messages=True, manage_channels=True)
         }
 
+        # --- KATEGORIAN ETSINTÄ ---
+        # Etsitään kategoria nimeltä "TUKI" (case-insensitive)
+        kategoria = discord.utils.get(guild.categories, name="TUKI")
+        if not kategoria:
+            kategoria = discord.utils.get(guild.categories, name="tuki")
+
         try:
-            # Luodaan kanava (voit lisätä tähän myös kategoria-ID:n jos haluat tiketit tiettyyn kansioon)
+            # Luodaan kanava määritettyyn kategoriaan
             channel = await guild.create_text_channel(
                 name=f"tiketti-{user.name}",
                 overwrites=overwrites,
+                category=kategoria, # Jos kategoria on None, se luo kanavan ilman kategoriaa
                 reason=f"Tiketti käyttäjälle {user.name}"
             )
             
@@ -57,7 +63,6 @@ class TikettiAvaus(discord.ui.View):
             )
             embed.set_footer(text=f"Käyttäjä-ID: {user.id}")
             
-            # Lähetetään tervetuloviesti ja sulkunappi kanavalle
             await channel.send(embed=embed, view=TikettiHallinta())
             await interaction.followup.send(f"✅ Tiketti luotu: {channel.mention}")
             
@@ -82,7 +87,6 @@ class Tiketti(commands.Cog):
             ),
             color=discord.Color.green()
         )
-        # Käytetään botin avataria pikkukuvana kuten tervetuloviestissä
         if self.bot.user.avatar:
             embed.set_thumbnail(url=self.bot.user.avatar.url)
         
@@ -101,6 +105,5 @@ class Tiketti(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Tiketti(bot))
-    # Rekisteröidään molemmat näkymät botin globaaliin tilaan
     bot.add_view(TikettiAvaus())
     bot.add_view(TikettiHallinta())

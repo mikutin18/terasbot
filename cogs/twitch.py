@@ -7,14 +7,13 @@ from datetime import datetime
 class Twitch(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.active_streams = set()  # Pidetään kirjaa, ketkä ovat jo livenä
+        self.active_streams = {} # Sanakirja: {guild_id: {twitch_id, ...}}
         self.check_twitch.start()
 
     def cog_unload(self):
         self.check_twitch.cancel()
 
     async def hae_twitch_token(self):
-        """Hakee väliaikaisen Access Tokenin Twitch API:lta."""
         url = "https://id.twitch.tv/oauth2/token"
         params = {
             "client_id": self.bot.config['twitch_client_id'],
@@ -28,95 +27,74 @@ class Twitch(commands.Cog):
                         data = await resp.json()
                         return data.get("access_token")
         except Exception as e:
-            print(f"Virhe tokenin haussa: {e}")
+            print(f"Twitch Token virhe: {e}")
         return None
 
     async def hae_twitch_users(self, nimet):
-        """Hakee Twitch-käyttäjien tiedot (ID:t) nimien perusteella."""
         token = await self.hae_twitch_token()
-        if not token:
-            return []
-        
-        headers = {
-            "Client-ID": self.bot.config['twitch_client_id'],
-            "Authorization": f"Bearer {token}"
-        }
+        if not token: return []
+        headers = {"Client-ID": self.bot.config['twitch_client_id'], "Authorization": f"Bearer {token}"}
         params = [("login", n) for n in nimet]
-        
         async with aiohttp.ClientSession() as session:
             async with session.get("https://api.twitch.tv/helix/users", headers=headers, params=params) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data.get("data", [])
-        return []
+                data = await resp.json()
+                return data.get("data", [])
 
     @tasks.loop(minutes=2)
     async def check_twitch(self):
-        """Pääsilmukka, joka tarkistaa onko joku seurattavista livenä."""
         token = await self.hae_twitch_token()
-        if not token:
-            return
+        if not token: return
 
-        # Haetaan kaikki seurattavat kanavat tietokannasta
-        cursor = self.bot.twitch_col.find({})
-        seurattavat = await cursor.to_list(length=1000)
-        
-        if not seurattavat:
-            return
+        # Käydään läpi kaikki killat, joilla on asetettu ilmoituskanava
+        cursor = self.bot.db.guild_settings.find({"twitch_channel_id": {"$exists": True}})
+        guilds = await cursor.to_list(length=1000)
 
-        # Twitch API sallii 100 ID:tä per haku
-        twitch_ids = [s['twitch_id'] for s in seurattavat]
-        headers = {
-            "Client-ID": self.bot.config['twitch_client_id'],
-            "Authorization": f"Bearer {token}"
-        }
-        
-        url = "https://api.twitch.tv/helix/streams"
-        params = [("user_id", tid) for tid in twitch_ids]
+        for g_data in guilds:
+            guild_id = g_data["guild_id"]
+            target_channel_id = g_data["twitch_channel_id"]
+            
+            # Haetaan tämän killan seurattavat kanavat
+            s_cursor = self.bot.twitch_col.find({"guild_id": guild_id})
+            seurattavat = await s_cursor.to_list(length=100)
+            
+            if not seurattavat: continue
+            
+            twitch_ids = [s['twitch_id'] for s in seurattavat]
+            headers = {"Client-ID": self.bot.config['twitch_client_id'], "Authorization": f"Bearer {token}"}
+            url = f"https://api.twitch.tv/helix/streams?{'&'.join([f'user_id={tid}' for tid in twitch_ids])}"
 
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, headers=headers, params=params) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    streams = data.get("data", [])
-                    
-                    current_live_ids = {s['user_id'] for s in streams}
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        streams = data.get("data", [])
+                        current_live_ids = {s['user_id'] for s in streams}
 
-                    for stream in streams:
-                        stream_id = stream['user_id']
-                        
-                        # Jos striimaaja ei ollut aiemmin listalla, lähetetään ilmoitus
-                        if stream_id not in self.active_streams:
-                            await self.laheta_ilmoitus(stream)
-                            self.active_streams.add(stream_id)
+                        if guild_id not in self.active_streams:
+                            self.active_streams[guild_id] = set()
 
-                    # Poistetaan ne, jotka lopettivat striimin
-                    self.active_streams = {sid for sid in self.active_streams if sid in current_live_ids}
+                        for stream in streams:
+                            s_id = stream['user_id']
+                            if s_id not in self.active_streams[guild_id]:
+                                await self.laheta_ilmoitus(stream, target_channel_id)
+                                self.active_streams[guild_id].add(s_id)
 
-    async def laheta_ilmoitus(self, stream):
-        """Muotoilee ja lähettää ilmoituksen Discord-kanavalle."""
-        # Etsitään mihin kiltaan/kanavalle ilmoitus kuuluu
-        # (Tässä oletetaan, että ilmoituskanava on tallennettu bot.configiin tai kiltakohtaisesti)
-        kanava_id = self.bot.config.get('twitch_ilmoituskanava')
-        kanava = self.bot.get_channel(int(kanava_id))
-        
-        if not kanava:
-            return
+                        # Siivotaan lopettaneet
+                        self.active_streams[guild_id] = {sid for sid in self.active_streams[guild_id] if sid in current_live_ids}
+
+    async def laheta_ilmoitus(self, stream, channel_id):
+        kanava = self.bot.get_channel(int(channel_id))
+        if not kanava: return
 
         embed = discord.Embed(
-            title=f"🔴 {stream['user_name']} on nyt LIVE!",
-            description=f"**{stream['title']}**\nPelataan: {stream['game_name']}",
+            title=f"🔴 {stream['user_name']} on LIVE!",
+            description=f"**{stream['title']}**\nKategoria: {stream['game_name']}",
             url=f"https://twitch.tv/{stream['user_login']}",
-            color=0x9146FF,
-            timestamp=datetime.utcnow()
+            color=0x9146FF
         )
-        
-        # Thumbnail striimistä (koko 1280x720)
-        thumb_url = stream['thumbnail_url'].replace("{width}", "1280").replace("{height}", "720")
-        embed.set_image(url=thumb_url)
-        embed.set_footer(text="TeräsBot Twitch-vahti")
-
-        await kanava.send(content=f"Hey! **{stream['user_name']}** aloitti striimin!", embed=embed)
+        thumb = stream['thumbnail_url'].replace("{width}", "1280").replace("{height}", "720")
+        embed.set_image(url=thumb)
+        await kanava.send(content=f"**{stream['user_name']}** aloitti striimin! @everyone", embed=embed)
 
     @check_twitch.before_loop
     async def before_check(self):

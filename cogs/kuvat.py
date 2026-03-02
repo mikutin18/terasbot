@@ -53,7 +53,6 @@ class Kuvat(commands.Cog):
                 content=f"🚔 **{jasen.display_name}** heitettiin tyrmään miettimään tekojaan!", 
                 file=tiedosto
             )
-            # Muisti vapautuu automaattisesti 'with' -lohkon ja tiedoston lähetyksen jälkeen
 
         except Exception as e:
             print(f"⚠️ Virhe vankila-komennossa: {e}")
@@ -75,14 +74,13 @@ class Kuvat(commands.Cog):
 
             # --- Piirustus ---
             # Luodaan pohja (perinteinen Wanted-posterin ruskea)
-             width, height = 750, 1000
-             base = Image.new('RGBA', (width, height), (242, 218, 172, 255))
-             draw = ImageDraw.Draw(base)
+            width, height = 750, 1000
+            base = Image.new('RGBA', (width, height), (242, 218, 172, 255))
+            draw = ImageDraw.Draw(base)
 
             # Fonttien haku järjestelmästä
             f_path = next((p for p in ["ARIAL.TTF", "arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if os.path.exists(p)), None)
             f_wanted = ImageFont.truetype(f_path, 110) if f_path else ImageFont.load_default()
-            f_name = ImageFont.truetype(f_path, 75) if f_path else ImageFont.load_default()
             f_reward = ImageFont.truetype(f_path, 80) if f_path else ImageFont.load_default()
             f_sub = ImageFont.truetype(f_path, 50) if f_path else ImageFont.load_default()
 
@@ -112,7 +110,6 @@ class Kuvat(commands.Cog):
                 content=f"🤠 **{interaction.user.display_name}** etsintäkuulutti käyttäjän **{jasen.display_name}**!", 
                 file=tiedosto
             )
-            # Muisti vapautuu automaattisesti lohkon jälkeen
 
         except Exception as e:
             print(f"⚠️ Virhe wanted-komennossa: {e}")

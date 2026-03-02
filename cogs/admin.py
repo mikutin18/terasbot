@@ -3,6 +3,8 @@ from discord.ext import commands
 from discord import app_commands
 import sys
 import os
+import time
+import datetime
 
 class Admin(commands.Cog):
     def __init__(self, bot):
@@ -10,10 +12,10 @@ class Admin(commands.Cog):
 
     @app_commands.command(name="ohje", description="📖 Näytä botin käyttöohjeet")
     async def ohje(self, interaction: discord.Interaction):
-        """Palauttaa botin ohjekirjan täsmälleen haluamallasi ulkoasulla."""
+        """Palauttaa botin ohjekirjan."""
         embed = discord.Embed(
             title="🤖 TeräsBot - Virallinen Ohjekirja", 
-            description="Tässä on kattava listaus kaikista komennoista, joita voit käyttää.\nKaikki komennot alkavat vinoviivalla `/` .",
+            description="Tässä on kattava listaus kaikista komennoista.\nKaikki komennot alkavat vinoviivalla `/` .",
             color=discord.Color.blue()
         )
         
@@ -23,42 +25,71 @@ class Admin(commands.Cog):
         # 🛡️ Moderointi
         embed.add_field(name="🛡️ Moderointi & Tila", value=(
             "**/tyhjenna [määrä]** - Poista viestejä kanavalta\n"
-            "**/jaahy [jäsen] [aika]** - Laita käyttäjä aikalisälle\n"
+            "**/jaahy [jäsen] [minuutit]** - Laita käyttäjä aikalisälle\n"
             "**/potki [jäsen]** - Poista käyttäjä palvelimelta\n"
             "**/tila** - Tarkista botin tekninen kunto ja viive 📊"
         ), inline=False)
 
         # 🎥 Striimit
         embed.add_field(name="🎥 Striimi-ilmoitukset (Twitch & Kick)", value=(
-            "**/twitch_lisaa [nimi]** - Lisää yksi Twitch-kanava\n"
-            "**/twitch_massalisaa [nimet]** - Lisää monta (erota pilkulla)\n"
+            "**/twitch_lisaa [nimi]** - Lisää Twitch-kanava seurantaan\n"
             "**/kick_lisaa [nimi]** - Lisää Kick-kanava seurantaan\n"
-            "**/aseta_striimikanava [kanava]** - Aseta Twitch-ilmoitukset\n"
-            "**/aseta_kickkanava [kanava]** - Aseta Kick-ilmoitukset\n"
+            "**/aseta_striimikanava [kanava]** - Aseta Twitch-ilmoituskanava\n"
+            "**/aseta_kickkanava [kanava]** - Aseta Kick-ilmoituskanava\n"
             "**/twitch_lista** / **/kick_lista** - Näytä seurattavat\n"
-            "**/twitch_poista [nimi]** - Lopeta kanavan seuranta"
+            "**/twitch_poista [nimi]** - Lopeta seuranta"
         ), inline=False)
 
-        # 🛠️ Yhteisö
-        embed.add_field(name="🛠️ Yhteisö & Viihde", value=(
-            "**/kysely [kysymys]** - Luo tyylikäs äänestys 📊\n"
-            "**/vankila [@kaveri]** - Heitä joku tyrmään! 🚔\n"
-            "**/tikettipaneeli** - Luo asiakaspalvelun avausviesti 🎫\n"
-            "**Tervetulokuvat** - Botti piirtää kuvat automaattisesti!"
-        ), inline=False)
-
-        # ⚙️ Admin
-        embed.add_field(name="⚙️ Admin-asetukset", value=(
+        # 🛠️ Yhteisö & Admin
+        embed.add_field(name="⚙️ Admin & Järjestelmä", value=(
+            "**/synkkaa** - Päivitä komennot Discordiin 🔄\n"
             "**/aseta_tervetuloa [kanava]** - Valitse tervetulokanava\n"
-            "**/aseta_jasenrooli [rooli]** - Rooli Jäsen-napista\n"
-            "**/testaa_tervetuloa** - Kokeile uutta tervetulokuvaa ✨\n"
-            "**/synkkaa** - Päivitä botin komennot Discordiin 🔄"
+            "**/restart** - Käynnistä botti uudelleen 🔌"
         ), inline=False)
 
         embed.set_footer(text="TeräsBot • Pysyy pystyssä koodilla ja kofeiinilla ⚡")
         await interaction.response.send_message(embed=embed)
 
-    # ================= STRIIMI-ILMOITUKSET (ADMIN) =================
+    # ================= MODEROINTI =================
+
+    @app_commands.command(name="tyhjenna", description="Poista haluamasi määrä viestejä")
+    @app_commands.checks.has_permissions(manage_messages=True)
+    async def tyhjenna(self, interaction: discord.Interaction, maara: int):
+        if maara < 1 or maara > 100:
+            return await interaction.response.send_message("Määrän on oltava 1-100 väliltä.", ephemeral=True)
+        
+        await interaction.response.defer(ephemeral=True)
+        deleted = await interaction.channel.purge(limit=maara)
+        await interaction.followup.send(f"✅ Poistettu {len(deleted)} viestiä.", ephemeral=True)
+
+    @app_commands.command(name="jaahy", description="Laita käyttäjä aikalisälle (timeout)")
+    @app_commands.checks.has_permissions(moderate_members=True)
+    async def jaahy(self, interaction: discord.Interaction, jasen: discord.Member, minuutit: int):
+        aika = datetime.timedelta(minutes=minuutit)
+        try:
+            await jasen.timeout(aika)
+            await interaction.response.send_message(f"✅ {jasen.mention} asetettu jäähylle {minuutit} minuutiksi.")
+        except Exception as e:
+            await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
+
+    @app_commands.command(name="potki", description="Potki jäsen palvelimelta")
+    @app_commands.checks.has_permissions(kick_members=True)
+    async def potki(self, interaction: discord.Interaction, jasen: discord.Member, syy: str = "Ei syytä"):
+        try:
+            await jasen.kick(reason=syy)
+            await interaction.response.send_message(f"✅ {jasen.display_name} potkittu. Syy: {syy}")
+        except Exception as e:
+            await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
+
+    @app_commands.command(name="tila", description="Näytä botin tila ja viive")
+    async def tila(self, interaction: discord.Interaction):
+        viive = round(self.bot.latency * 1000)
+        embed = discord.Embed(title="📊 Botin tila", color=discord.Color.green())
+        embed.add_field(name="Viive (Latency)", value=f"📡 {viive}ms")
+        embed.add_field(name="Palvelimet", value=f"🏠 {len(self.bot.guilds)}")
+        await interaction.response.send_message(embed=embed)
+
+    # ================= STRIIMI-ILMOITUKSET =================
 
     @app_commands.command(name="aseta_striimikanava", description="Valitse kanava Twitch-ilmoituksille")
     @app_commands.checks.has_permissions(administrator=True)
@@ -114,14 +145,6 @@ class Admin(commands.Cog):
         )
         await interaction.followup.send(f"✅ **{username}** lisätty Kick-seurantaan!")
 
-    @app_commands.command(name="twitch_poista", description="Poista Twitch-kanava seurannasta")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def twitch_poista(self, interaction: discord.Interaction, nimi: str):
-        result = await self.bot.twitch_col.delete_one({"guild_id": interaction.guild.id, "nimi": nimi.lower()})
-        if result.deleted_count == 0:
-            return await interaction.response.send_message("❌ Kanavaa ei löytynyt listalta.", ephemeral=True)
-        await interaction.response.send_message(f"✅ **{nimi}** poistettu seurannasta.")
-
     # ================= JÄRJESTELMÄ =================
 
     @app_commands.command(name="synkkaa", description="🔄 Päivitä botin komennot Discordiin")
@@ -141,98 +164,4 @@ class Admin(commands.Cog):
         os.execv(sys.executable, ['python'] + sys.argv)
 
 async def setup(bot):
-    await bot.add_cog(Admin(bot))import discord
-from discord.ext import commands, tasks
-from discord import app_commands
-import aiohttp
-import sys
-import os
-
-class StreamerSystem(commands.Cog):
-    def __init__(self, bot):
-        self.bot = bot
-        self.streams_col = self.bot.db["streams"]
-        self.check_streams.start()  # Käynnistää automaattisen tarkistuksen
-
-    def cog_unload(self):
-        self.check_streams.cancel()
-
-    # --- AUTOMAATTINEN TARKISTUS (5 MIN VÄLEIN) ---
-    @tasks.loop(minutes=5)
-    async def check_streams(self):
-        async for guild_data in self.streams_col.find():
-            guild_id = guild_data.get("guild_id")
-            guild = self.bot.get_guild(guild_id)
-            if not guild: continue
-
-            channel_id = guild_data.get("welcome_channel_id") # Tai erillinen ilmoituskanava
-            channel = guild.get_channel(channel_id)
-            if not channel: continue
-
-            twitch_names = guild_data.get("twitch_channels", [])
-            
-            # Tässä kohtaa haetaan Twitch API:sta tiedot
-            # Tarvitset validin Access Tokenin (tämä on yksinkertaistettu malli)
-            async with aiohttp.ClientSession() as session:
-                for name in twitch_names:
-                    # TÄHÄN: Twitch API -kutsu (get_streams)
-                    # Jos striimi on päällä eikä siitä ole vielä ilmoitettu:
-                    # await channel.send(f"🎥 **{name}** on nyt livenä! https://twitch.tv/{name}")
-                    pass
-
-    # --- ADMIN KOMENNOT ---
-
-    @app_commands.command(name="twitch_lisaa", description="Lisää Twitch-kanava reaaliaikaiseen seurantaan")
-    async def twitch_lisaa(self, interaction: discord.Interaction, nimi: str):
-        nimi = nimi.lower().replace(" ", "")
-        await self.streams_col.update_one(
-            {"guild_id": interaction.guild.id},
-            {"$addToSet": {"twitch_channels": nimi}},
-            upsert=True
-        )
-        await interaction.response.send_message(f"✅ **{nimi}** lisätty seurantaan. Ilmoitukset tulevat tästä lähtien reaaliajassa!", ephemeral=True)
-
-    @app_commands.command(name="twitch_massalisaa", description="Lisää monta kanavaa kerralla (erota pilkulla)")
-    async def twitch_massalisaa(self, interaction: discord.Interaction, nimet: str):
-        lista = [n.strip().lower() for n in nimet.split(",")]
-        await self.streams_col.update_one(
-            {"guild_id": interaction.guild.id},
-            {"$addToSet": {"twitch_channels": {"$each": lista}}},
-            upsert=True
-        )
-        await interaction.response.send_message(f"✅ Lisätty {len(lista)} kanavaa seurantaan!", ephemeral=True)
-
-    @app_commands.command(name="nollaa", description="Tyhjennä kaikki seurannat")
-    async def nollaa(self, interaction: discord.Interaction):
-        await self.streams_col.update_one(
-            {"guild_id": interaction.guild.id},
-            {"$set": {"twitch_channels": [], "kick_channels": []}}
-        )
-        await interaction.response.send_message("🗑️ Kaikki seurantatiedot nollattu.", ephemeral=True)
-
-    # --- OHJEKIRJA (Sama tyyli kuin kuvassa) ---
-    @app_commands.command(name="ohje", description="📖 Näytä botin käyttöohjeet")
-    async def ohje(self, interaction: discord.Interaction):
-        embed = discord.Embed(
-            title="🤖 TeräsBot - Virallinen Ohjekirja", 
-            description="Tässä on kattava listaus kaikista komennoista, joita voit käyttää.\nKaikki komennot alkavat vinoviivalla `/` .",
-            color=discord.Color.blue()
-        )
-        
-        # Striimi-ilmoitukset osio
-        striimi_text = (
-            "** /twitch_lisaa [nimi] ** - Lisää yksi Twitch-kanava\n"
-            "** /twitch_massalisaa [nimet] ** - Lisää monta kerralla\n"
-            "** /kick_lisaa [nimi] ** - Lisää Kick-kanava seurantaan\n"
-            "** /twitch_lista / /kick_lista ** - Näytä ketä seurataan\n"
-            "** /poista [nimi] ** - Lopeta kanavan seuranta\n"
-            "** /nollaa ** - Tyhjennä kaikki seurannat"
-        )
-        embed.add_field(name="🎥 Striimi-ilmoitukset (Twitch & Kick)", value=striimi_text, inline=False)
-        
-        embed.set_footer(text="TeräsBot • Reaaliaikainen seuranta aktivoitu ⚡")
-        await interaction.response.send_message(embed=embed)
-
-async def setup(bot):
-    await bot.add_cog(StreamerSystem(bot))
-
+    await bot.add_cog(Admin(bot))

@@ -1,5 +1,6 @@
 import discord
 from discord.ext import commands
+from discord import app_commands
 from PIL import Image, ImageDraw, ImageFont
 import io
 import os
@@ -7,7 +8,8 @@ import os
 # --- 1. ROOLINAPIT (Näkymä) ---
 class RooliValinta(discord.ui.View):
     def __init__(self, bot):
-        super().__init__(timeout=None) # Pysyvä näkymä
+        # Asetetaan timeout=None, jotta napit ovat pysyviä (Persistent)
+        super().__init__(timeout=None)
         self.bot = bot
 
     @discord.ui.button(label="Ota Jäsen-rooli ✨", style=discord.ButtonStyle.success, custom_id="nappi_jasen")
@@ -20,7 +22,7 @@ class RooliValinta(discord.ui.View):
 
     async def toggle_rooli(self, interaction, config_key):
         """Hakee roolin dynaamisesti tietokannasta ja antaa/poistaa sen."""
-        # Haetaan tuorein konfiguraatio klikkaushetkellä
+        # Haetaan konfiguraatio klikkaushetkellä dynaamisuuden varmistamiseksi
         config = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
         
         if not config or config_key not in config:
@@ -33,7 +35,7 @@ class RooliValinta(discord.ui.View):
         
         if not rooli:
             return await interaction.response.send_message(
-                "❌ Määritettyä roolia ei löytynyt palvelimelta.", ephemeral=True
+                "❌ Määritettyä roolia ei löytynyt palvelimelta. Tarkista asetukset.", ephemeral=True
             )
         
         if rooli in interaction.user.roles:
@@ -53,8 +55,18 @@ class Welcome(commands.Cog):
         """Automaattinen lähetys kun uusi jäsen liittyy."""
         await self.send_welcome_message(member)
 
+    @app_commands.command(name="testaa_tervetuloa", description="🧪 Testaa tervetuloviestin ulkoasua")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_tervetuloa(self, interaction: discord.Interaction):
+        """Manuaalinen testi ylläpidolle."""
+        await interaction.response.defer(ephemeral=True)
+        # Käytetään komennon suorittajaa "testijäsenenä"
+        await self.send_welcome_message(interaction.user)
+        await interaction.followup.send("✅ Testiviesti lähetetty määritetylle kanavalle!", ephemeral=True)
+
     async def send_welcome_message(self, member):
         """Generoi tervetulokuvan ja lähettää viestin nappeineen."""
+        # Haetaan asetukset tietokannasta
         config = await self.bot.config_col.find_one({"guild_id": member.guild.id})
         if not config or "welcome_channel_id" not in config:
             return
@@ -66,29 +78,31 @@ class Welcome(commands.Cog):
         try:
             # --- Kuvankäsittely ---
             width, height = 1000, 400
-            # Käytetään with-lausetta resurssien hallintaan
+            # Käytetään 'with'-lausetta resurssien hallintaan (RAM-säästö)
             with Image.new('RGBA', (width, height), (25, 25, 30, 255)) as base:
                 draw = ImageDraw.Draw(base)
                 
-                # Fonttien haku (Arial tai järjestelmän oletus)
+                # Fonttien haku järjestelmästä tai oletusfontti
                 f_path = next((p for p in ["ARIAL.TTF", "arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if os.path.exists(p)), None)
                 f_iso = ImageFont.truetype(f_path, 45) if f_path else ImageFont.load_default()
                 f_nimi = ImageFont.truetype(f_path, 65) if f_path else ImageFont.load_default()
 
-                # Tyylikäs sininen palkki
+                # Sininen korostuspalkki vasemmalla
                 draw.rectangle([0, 0, 35, height], fill=(45, 85, 255, 255))
                 
-                # Avatarin haku ja sijoitus
+                # Käyttäjän avatarin haku
                 av_bytes = await member.display_avatar.with_format("png").read()
                 with Image.open(io.BytesIO(av_bytes)).convert("RGBA").resize((240, 240)) as av_img:
+                    # Liitetään avatar pohjaan
                     base.paste(av_img, (100, 80), av_img) 
 
-                # Tekstit
+                # Tekstien piirtäminen kuvituksen mukaisesti
                 draw.text((380, 110), "TERVETULOA", font=f_iso, fill=(45, 85, 255))
-                draw.text((380, 170), member.name.upper()[:15], font=f_nimi, fill="white")
+                u_name = member.name.upper()
+                draw.text((380, 170), u_name[:15], font=f_nimi, fill="white")
                 draw.text((380, 260), f"Olet palvelimen {member.guild.member_count}. jäsen.", font=f_iso, fill=(200, 200, 200))
 
-                # Tallennus muistiin
+                # Tallennus tavuiksi
                 out = io.BytesIO()
                 base.save(out, format="PNG")
                 out.seek(0)
@@ -116,5 +130,5 @@ class Welcome(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Welcome(bot))
-    # Rekisteröidään napit pysyviksi heti käynnistyksessä
+    # Rekisteröidään napit pysyviksi botin globaaliin tilaan
     bot.add_view(RooliValinta(bot))

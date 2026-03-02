@@ -2,6 +2,7 @@ import discord
 from discord.ext import commands
 import os
 import asyncio
+import time
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 import logging
@@ -25,6 +26,8 @@ class TerasBot(commands.Bot):
             intents=intents,
             help_command=None
         )
+        # Tallennetaan käynnistysaika Uptimea varten
+        self.start_time = time.time()
 
     async def setup_hook(self):
         """Suoritetaan kerran botin käynnistyessä."""
@@ -64,6 +67,14 @@ class TerasBot(commands.Bot):
 
     async def on_ready(self):
         logger.info(f"🚀 Botti on online: {self.user.name}")
+        
+        # --- LISÄTTY: Automaattinen Slash-komentojen synkronointi ---
+        try:
+            synced = await self.tree.sync()
+            logger.info(f"🔄 Synkronoitu {len(synced)} sovelluskomentoa Discordiin.")
+        except Exception as e:
+            logger.error(f"❌ Synkronointivirhe: {e}")
+            
         await self.change_presence(activity=discord.Game(name="Hallitsen palvelinta 🛠️"))
 
 # --- KÄYNNISTYS ---
@@ -71,7 +82,7 @@ async def main():
     # Varmistetaan että token löytyy
     token = os.getenv("DISCORD_TOKEN")
     if not token:
-        print("❌ DISCORD_TOKEN puuttuu asetuksista!")
+        logger.error("❌ DISCORD_TOKEN puuttuu asetuksista!")
         return
 
     bot = TerasBot()

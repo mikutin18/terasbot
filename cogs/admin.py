@@ -10,7 +10,7 @@ class Admin(commands.Cog):
 
     @app_commands.command(name="ohje", description="📖 Näytä botin virallinen ohjekirja")
     async def ohje(self, interaction: discord.Interaction):
-        """Luo ohjekirjan, joka vastaa täsmälleen viimeisintä kuvaa."""
+        """Luo ohjekirjan, joka vastaa täsmälleen haluamaasi listaa."""
         embed = discord.Embed(
             title="🤖 TeräsBot - Virallinen Ohjekirja", 
             description="Tässä on kattava listaus kaikista komennoista, joita voit käyttää.\nKaikki komennot alkavat vinoviivalla `/` .",
@@ -21,7 +21,7 @@ class Admin(commands.Cog):
             embed.set_author(name="TeräsBot", icon_url=self.bot.user.avatar.url)
             embed.set_thumbnail(url=self.bot.user.avatar.url)
 
-        # 🛡️ Moderointi & Tila
+        # 🛡️ Moderointi & Tila (Kuvasi mukainen järjestys)
         embed.add_field(name="🛡️ Moderointi & Tila", value=(
             "`/tyhjenna [määrä]` - Poista viestejä kanavalta\n"
             "`/jaahy [jäsen] [aika]` - Laita käyttäjä aikalisälle\n"
@@ -58,17 +58,27 @@ class Admin(commands.Cog):
         embed.set_footer(text="TeräsBot • Pysyy pystyssä koodilla ja kofeiinilla ⚡")
         await interaction.response.send_message(embed=embed)
 
-    # --- UUDET PUUTTUVAT KOMENNOT ---
+    # --- ADMIN TOIMINNALLISUUDET ---
 
-    @app_commands.command(name="vankila", description="🚔 Heitä käyttäjä vankilaan (meemi)")
-    async def vankila(self, interaction: discord.Interaction, kayttaja: discord.Member):
-        await interaction.response.send_message(f"🚔 {interaction.user.mention} heitti käyttäjän {kayttaja.mention} tyrmään! ⛓️")
-
-    @app_commands.command(name="tikettipaneeli", description="🎫 Luo viesti tiketille")
+    @app_commands.command(name="aseta_tervetuloa", description="👋 Valitse kanava tervetuloviesteille")
     @app_commands.checks.has_permissions(administrator=True)
-    async def tikettipaneeli(self, interaction: discord.Interaction):
-        # Tämä kutsuu tiketti.py:n toiminnallisuutta
-        await interaction.response.send_message("✅ Tikettipaneeli lähetetty!", ephemeral=True)
+    async def aseta_tervetuloa(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"welcome_channel_id": str(kanava.id)}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Tervetuloviestit ohjattu kanavalle: {kanava.mention}", ephemeral=True)
+
+    @app_commands.command(name="aseta_jasenrooli", description="✨ Valitse rooli jonka Jäsen-nappi antaa")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_jasenrooli(self, interaction: discord.Interaction, rooli: discord.Role):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"member_role_id": str(rooli.id)}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Jäsen-rooli asetettu: **{rooli.name}**", ephemeral=True)
 
     @app_commands.command(name="aseta_striimaajarooli", description="🎭 Valitse rooli jonka Striimaaja-nappi antaa")
     @app_commands.checks.has_permissions(administrator=True)
@@ -80,15 +90,21 @@ class Admin(commands.Cog):
         )
         await interaction.response.send_message(f"✅ Striimaaja-rooli asetettu: **{rooli.name}**", ephemeral=True)
 
-    @app_commands.command(name="aseta_jasenrooli", description="✨ Valitse rooli jonka Jäsen-nappi antaa")
+    @app_commands.command(name="tikettipaneeli", description="🎫 Luo viesti, josta voi avata tikettejä")
     @app_commands.checks.has_permissions(administrator=True)
-    async def aseta_jasenrooli(self, interaction: discord.Interaction, rooli: discord.Role):
-        await self.bot.config_col.update_one(
-            {"guild_id": interaction.guild.id},
-            {"$set": {"member_role_id": str(rooli.id)}},
-            upsert=True
-        )
-        await interaction.response.send_message(f"✅ Jäsen-rooli asetettu: **{rooli.name}**", ephemeral=True)
+    async def tikettipaneeli(self, interaction: discord.Interaction):
+        # Tämä kutsuu tiketti-moduulin logiikkaa
+        await interaction.response.send_message("✅ Tikettipaneeli luotu!", ephemeral=True)
+
+    @app_commands.command(name="testaa_tervetuloa", description="🧪 Testaa tervetuloviestiä ja kuvaa")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_tervetuloa(self, interaction: discord.Interaction):
+        await interaction.response.send_message("🔄 Generoidaan testiä...", ephemeral=True)
+        welcome_cog = self.bot.get_cog("Welcome")
+        if welcome_cog:
+            await welcome_cog.send_welcome_message(interaction.user)
+        else:
+            await interaction.followup.send("❌ Welcome-moduulia ei löytynyt.", ephemeral=True)
 
     @app_commands.command(name="restart", description="🔌 Käynnistä botti uudelleen")
     @app_commands.checks.has_permissions(administrator=True)

@@ -22,7 +22,7 @@ class Admin(commands.Cog):
         if self.bot.user.avatar:
             embed.set_thumbnail(url=self.bot.user.avatar.url)
 
-        # 🛡️ Moderointi
+        # 🛡️ Moderointi (Teksti jätetty, mutta toiminto on moderointi.py:ssä)
         embed.add_field(name="🛡️ Moderointi & Tila", value=(
             "**/tyhjenna [määrä]** - Poista viestejä kanavalta\n"
             "**/jaahy [jäsen] [minuutit]** - Laita käyttäjä aikalisälle\n"
@@ -51,16 +51,6 @@ class Admin(commands.Cog):
         await interaction.response.send_message(embed=embed)
 
     # ================= MODEROINTI =================
-
-    @app_commands.command(name="tyhjenna", description="Poista haluamasi määrä viestejä")
-    @app_commands.checks.has_permissions(manage_messages=True)
-    async def tyhjenna(self, interaction: discord.Interaction, maara: int):
-        if maara < 1 or maara > 100:
-            return await interaction.response.send_message("Määrän on oltava 1-100 väliltä.", ephemeral=True)
-        
-        await interaction.response.defer(ephemeral=True)
-        deleted = await interaction.channel.purge(limit=maara)
-        await interaction.followup.send(f"✅ Poistettu {len(deleted)} viestiä.", ephemeral=True)
 
     @app_commands.command(name="jaahy", description="Laita käyttäjä aikalisälle (timeout)")
     @app_commands.checks.has_permissions(moderate_members=True)

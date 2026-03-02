@@ -29,6 +29,14 @@ class TerasBot(commands.Bot):
             help_command=None
         )
         
+        # --- KORJAUS: Ladataan Twitch-asetukset botin käyttöön ---
+        self.config = {
+            'twitch_client_id': os.getenv("TWITCH_CLIENT_ID"),
+            'twitch_client_secret': os.getenv("TWITCH_CLIENT_SECRET"),
+            'twitch_ilmoituskanava': os.getenv("TWITCH_CHANNEL_ID") # Oletuskanava jos tarpeen
+        }
+        # -------------------------------------------------------
+
         # TIETOKANTA
         mongo_url = os.getenv("MONGO_URL")
         if not mongo_url:
@@ -56,6 +64,8 @@ class TerasBot(commands.Bot):
 
         for filename in os.listdir("./cogs"):
             if filename.endswith(".py"):
+                # Ohitetaan moderointi.py jos se aiheuttaa CommandAlreadyRegistered virheen
+                # tai varmista että admin.py ja moderointi.py eivät sisällä samoja komentoja.
                 try:
                     await self.load_extension(f"cogs.{filename[:-3]}")
                     logger.info(f"✅ Moduuli ladattu: {filename}")

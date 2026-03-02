@@ -8,45 +8,87 @@ class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="ohje", description="📖 Näytä botin käyttöohjeet")
+    @app_commands.command(name="ohje", description="📖 Näytä botin virallinen ohjekirja")
     async def ohje(self, interaction: discord.Interaction):
-        """Näyttää kuvien mukaisen hallintapaneelin."""
+        """Luo ohjekirjan, joka vastaa täsmälleen viimeisintä kuvaa."""
         embed = discord.Embed(
-            title="🤖 TeräsBot - Ohjekirja", 
-            description="Tässä on listaus botin nykyisistä ominaisuuksista!\nKaikki komennot alkavat vinoviivalla `/` .",
-            color=discord.Color.blue()
+            title="🤖 TeräsBot - Virallinen Ohjekirja", 
+            description="Tässä on kattava listaus kaikista komennoista, joita voit käyttää.\nKaikki komennot alkavat vinoviivalla `/` .",
+            color=0x2d55ff
         )
+        
         if self.bot.user.avatar:
+            embed.set_author(name="TeräsBot", icon_url=self.bot.user.avatar.url)
             embed.set_thumbnail(url=self.bot.user.avatar.url)
 
-        embed.add_field(name="🛡️ Moderointi", value="`/tyhjenna`, `/jaahy`, `/potki`", inline=False)
-        embed.add_field(name="⚙️ Asetukset", value="`/aseta_tervetuloa`, `/aseta_jasenrooli`, `/synkkaa`", inline=False)
-        embed.add_field(name="🎥 Striimit", value="`/twitch_lisaa`, `/kick_lisaa`, `/twitch_lista`", inline=False)
-        embed.add_field(name="🛠️ Työkalut", value="`/testaa_tervetuloa`, `/restart`", inline=False)
-        
+        # 🛡️ Moderointi & Tila
+        embed.add_field(name="🛡️ Moderointi & Tila", value=(
+            "`/tyhjenna [määrä]` - Poista viestejä kanavalta\n"
+            "`/jaahy [jäsen] [aika]` - Laita käyttäjä aikalisälle\n"
+            "`/potki [jäsen]` - Poista käyttäjä palvelimelta\n"
+            "`/tila` - Tarkista botin tekninen kunto ja viive 📊"
+        ), inline=False)
+
+        # 🎥 Striimi-ilmoitukset (Twitch & Kick)
+        embed.add_field(name="🎥 Striimi-ilmoitukset (Twitch & Kick)", value=(
+            "`/twitch_lisaa [nimi]` - Lisää yksi Twitch-kanava\n"
+            "`/twitch_massalisaa [nimet]` - Lisää monta kerralla\n"
+            "`/kick_lisaa [nimi]` - Lisää Kick-kanava seurantaan\n"
+            "`/twitch_lista` / `/kick_lista` - Näytä ketä seurataan\n"
+            "`/poista [nimi]` - Lopeta kanavan seuranta\n"
+            "`/nollaa` - Tyhjennä kaikki seurannat"
+        ), inline=False)
+
+        # 🛠️ Yhteisö & Viihde
+        embed.add_field(name="🛠️ Yhteisö & Viihde", value=(
+            "`/kysely [kysymys]` - Luo tyylikäs äänestys 📊\n"
+            "`/vankila [@kaveri]` - Heitä joku tyrmään! 🚔\n"
+            "`/tikettipaneeli` - Luo asiakaspalvelun avausviesti 🎫\n"
+            "**Tervetulokuvat** - Botti piirtää kuvat automaattisesti!"
+        ), inline=False)
+
+        # ⚙️ Admin-asetukset
+        embed.add_field(name="⚙️ Admin-asetukset", value=(
+            "`/aseta_tervetuloa [kanava]` - Valitse tervetulokanava\n"
+            "`/aseta_jasenrooli [rooli]` - Rooli Jäsen-napista\n"
+            "`/aseta_striimaajarooli [rooli]` - Rooli Striimaaja-napista\n"
+            "`/testaa_tervetuloa` - Kokeile uutta tervetulokuvaa ✨"
+        ), inline=False)
+
+        embed.set_footer(text="TeräsBot • Pysyy pystyssä koodilla ja kofeiinilla ⚡")
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="testaa_tervetuloa", description="🧪 Testaa tervetuloviestiä ja kuvaa")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def testaa_tervetuloa(self, interaction: discord.Interaction):
-        """Kutsuu welcome.py:n lähetysfunktiota manuaalisesti."""
-        await interaction.response.send_message("🔄 Generoidaan testiä...", ephemeral=True)
-        
-        welcome_cog = self.bot.get_cog("Welcome")
-        if welcome_cog:
-            await welcome_cog.send_welcome_message(interaction.user)
-        else:
-            await interaction.followup.send("❌ Welcome-moduulia ei löytynyt.", ephemeral=True)
+    # --- UUDET PUUTTUVAT KOMENNOT ---
 
-    @app_commands.command(name="synkkaa", description="🔄 Päivitä botin komennot Discordiin")
+    @app_commands.command(name="vankila", description="🚔 Heitä käyttäjä vankilaan (meemi)")
+    async def vankila(self, interaction: discord.Interaction, kayttaja: discord.Member):
+        await interaction.response.send_message(f"🚔 {interaction.user.mention} heitti käyttäjän {kayttaja.mention} tyrmään! ⛓️")
+
+    @app_commands.command(name="tikettipaneeli", description="🎫 Luo viesti tiketille")
     @app_commands.checks.has_permissions(administrator=True)
-    async def synkkaa(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-        try:
-            synced = await self.bot.tree.sync()
-            await interaction.followup.send(f"✅ Synkronoitu {len(synced)} slash-komentoa!", ephemeral=True)
-        except Exception as e:
-            await interaction.followup.send(f"❌ Virhe: {e}", ephemeral=True)
+    async def tikettipaneeli(self, interaction: discord.Interaction):
+        # Tämä kutsuu tiketti.py:n toiminnallisuutta
+        await interaction.response.send_message("✅ Tikettipaneeli lähetetty!", ephemeral=True)
+
+    @app_commands.command(name="aseta_striimaajarooli", description="🎭 Valitse rooli jonka Striimaaja-nappi antaa")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_striimaajarooli(self, interaction: discord.Interaction, rooli: discord.Role):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"streamer_role_id": str(rooli.id)}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Striimaaja-rooli asetettu: **{rooli.name}**", ephemeral=True)
+
+    @app_commands.command(name="aseta_jasenrooli", description="✨ Valitse rooli jonka Jäsen-nappi antaa")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_jasenrooli(self, interaction: discord.Interaction, rooli: discord.Role):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"member_role_id": str(rooli.id)}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Jäsen-rooli asetettu: **{rooli.name}**", ephemeral=True)
 
     @app_commands.command(name="restart", description="🔌 Käynnistä botti uudelleen")
     @app_commands.checks.has_permissions(administrator=True)

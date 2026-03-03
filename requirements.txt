@@ -2,5 +2,5 @@ discord.py
 motor
 dnspython
 python-dotenv
-aiohttp
+requests
 Pillow

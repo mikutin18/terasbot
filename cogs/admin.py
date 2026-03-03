@@ -3,6 +3,7 @@ from discord.ext import commands
 from discord import app_commands
 import sys
 import os
+import time
 
 class Admin(commands.Cog):
     def __init__(self, bot):
@@ -89,6 +90,48 @@ class Admin(commands.Cog):
             upsert=True
         )
         await interaction.response.send_message(f"✅ Striimaaja-rooli asetettu: **{rooli.name}**", ephemeral=True)
+
+    @app_commands.command(name="aseta_tikettipiste", description="🎫 Valitse kanava jonne tikettipaneeli luodaan")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_tikettipiste(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"ticket_channel_id": kanava.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Tikettipiste asetettu kanavalle: {kanava.mention}", ephemeral=True)
+
+    @app_commands.command(name="massaroolitus", description="👥 Anna tietty rooli kaikille palvelimen jäsenille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def massaroolitus(self, interaction: discord.Interaction, rooli: discord.Role):
+        await interaction.response.send_message(f"⏳ Aloitetaan massaroolitus: **{rooli.name}**... Tämä voi kestää hetken.", ephemeral=True)
+        muokatut = 0
+        for member in interaction.guild.members:
+            if rooli not in member.roles and not member.bot:
+                try:
+                    await member.add_roles(rooli)
+                    muokatut += 1
+                    await asyncio.sleep(0.5) # Estetään Discordin rajoitukset
+                except:
+                    continue
+        await interaction.followup.send(f"✅ Massaroolitus valmis! Rooli annettu {muokatut} jäsenelle.", ephemeral=True)
+
+    @app_commands.command(name="testaa_tietokanta", description="🗄️ Testaa yhteys tietokantaan")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_tietokanta(self, interaction: discord.Interaction):
+        start = time.perf_counter()
+        try:
+            await self.bot.db_client.admin.command('ping')
+            end = time.perf_counter()
+            await interaction.response.send_message(f"✅ Tietokantayhteys kunnossa! Viive: {(end - start) * 1000:.2f}ms")
+        except Exception as e:
+            await interaction.response.send_message(f"❌ Tietokantavirhe: {e}")
+
+    @app_commands.command(name="nollaa_botti", description="⚠️ Tyhjennä kaikki palvelinkohtaiset asetukset tietokannasta")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def nollaa_botti(self, interaction: discord.Interaction):
+        await self.bot.config_col.delete_one({"guild_id": interaction.guild.id})
+        await interaction.response.send_message("✅ Kaikki tämän palvelimen asetukset on nollattu.", ephemeral=True)
 
     @app_commands.command(name="restart", description="🔌 Käynnistä botti uudelleen")
     @app_commands.checks.has_permissions(administrator=True)

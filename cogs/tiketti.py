@@ -9,7 +9,8 @@ logger = logging.getLogger('terasbot')
 # --- 1. TIKETIN SISÄLLÄ OLEVAT NAPIT ---
 class TikettiHallinta(discord.ui.View):
     def __init__(self):
-        super().__init__(timeout=None) # Pysyvä näkymä (Persistent)
+        # timeout=None tekee näkymästä pysyvän
+        super().__init__(timeout=None)
 
     @discord.ui.button(label="Sulje tiketti", style=discord.ButtonStyle.danger, custom_id="close_ticket_now", emoji="🔒")
     async def close_button(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -26,21 +27,21 @@ class TikettiHallinta(discord.ui.View):
 class TikettiAvaus(discord.ui.View):
     def __init__(self, bot):
         self.bot = bot
-        super().__init__(timeout=None) # Pysyvä näkymä (Persistent)
+        super().__init__(timeout=None)
 
     @discord.ui.button(label="Avaa Tiketti", style=discord.ButtonStyle.primary, custom_id="open_ticket_pysyva", emoji="📩")
     async def open_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
         user = interaction.user
         
-        # Estetään useat tiketit samalle käyttäjälle
+        # Estetään useat tiketit samalle käyttäjälle (pienellä viiveellä tarkistus)
         existing = discord.utils.get(guild.text_channels, name=f"tiketti-{user.name.lower()}")
         if existing:
             return await interaction.response.send_message(f"❌ Sinulla on jo avoin tiketti: {existing.mention}", ephemeral=True)
 
         await interaction.response.defer(ephemeral=True)
 
-        # Haetaan asetukset tietokannasta (kategoria-asetusta varten)
+        # Haetaan asetukset tietokannasta
         conf = await self.bot.config_col.find_one({"guild_id": guild.id})
         
         # Määritetään oikeudet
@@ -50,7 +51,7 @@ class TikettiAvaus(discord.ui.View):
             guild.me: discord.PermissionOverwrite(read_messages=True, send_messages=True, manage_channels=True)
         }
 
-        # --- KATEGORIAN ETSINTÄ ---
+        # --- KATEGORIAN ETSINTÄ / LUONTI ---
         kategoria = None
         if conf and conf.get("ticket_channel_id"):
             setup_kanava = guild.get_channel(conf["ticket_channel_id"])
@@ -58,7 +59,13 @@ class TikettiAvaus(discord.ui.View):
                 kategoria = setup_kanava.category
         
         if not kategoria:
-            kategoria = discord.utils.get(guild.categories, name="TUKI") or discord.utils.get(guild.categories, name="tuki")
+            kategoria = discord.utils.get(guild.categories, name="TUKI")
+            if not kategoria:
+                # Luodaan kategoria jos sitä ei ole
+                try:
+                    kategoria = await guild.create_category("TUKI")
+                except:
+                    kategoria = None
 
         try:
             # Luodaan kanava
@@ -78,6 +85,7 @@ class TikettiAvaus(discord.ui.View):
                 embed.set_thumbnail(url=self.bot.user.display_avatar.url)
             embed.set_footer(text=f"Käyttäjä-ID: {user.id}")
             
+            # Lähetetään hallintanapit tikettiin
             await channel.send(embed=embed, view=TikettiHallinta())
             await interaction.followup.send(f"✅ Tiketti luotu: {channel.mention}")
             
@@ -113,8 +121,9 @@ class Tiketti(commands.Cog):
         if self.bot.user.display_avatar:
             embed.set_thumbnail(url=self.bot.user.display_avatar.url)
         
+        # TÄRKEÄÄ: Käytetään TikettiAvaus-näkymää
         await interaction.channel.send(embed=embed, view=TikettiAvaus(self.bot))
-        await interaction.response.send_message("✅ Tikettipaneeli luotu ja asetukset tallennettu!", ephemeral=True)
+        await interaction.response.send_message("✅ Tikettipaneeli luotu!", ephemeral=True)
 
     @app_commands.command(name="sulje_tiketti", description="🔒 Sulkee nykyisen tiketin")
     @app_commands.checks.has_permissions(manage_channels=True)
@@ -128,6 +137,6 @@ class Tiketti(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Tiketti(bot))
-    # Rekisteröidään näkymät botin käynnistykseen, jotta ne toimivat restartin jälkeen
+    # Rekisteröidään näkymät botin globaaliin seurantaan
     bot.add_view(TikettiAvaus(bot))
     bot.add_view(TikettiHallinta())

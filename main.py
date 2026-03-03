@@ -7,20 +7,20 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 import logging
 
-# 1. Ladataan ympäristömuuttujat
+# 1. Ladataan ympäristömuuttujat .env-tiedostosta
 load_dotenv()
 
-# 2. Loggausasetukset (Näyttää virheet ja tärkeät tiedot)
+# 2. Loggausasetukset
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('terasbot')
 
 class TerasBot(commands.Bot):
     def __init__(self):
-        # Intentsit: Tarvitaan tervetuloviesteihin, rooleihin ja striimitilan seuraamiseen
+        # Määritetään Intentsit laajasti
         intents = discord.Intents.default()
-        intents.members = True          
-        intents.message_content = True  
-        intents.presences = True        
+        intents.members = True          # Tervetuloviestit ja roolit
+        intents.message_content = True  # Viestien luku/purgaus
+        intents.presences = True        # Striimitilan seuraaminen
 
         super().__init__(
             command_prefix="!", 
@@ -30,10 +30,12 @@ class TerasBot(commands.Bot):
         self.start_time = time.time()
 
     async def setup_hook(self):
-        """Tietokantayhteyden muodostus ja moduulien lataus."""
+        """Suoritetaan botin käynnistyessä: Tietokanta ja Moduulien lataus."""
         
         # --- TIETOKANTAYHTEYS ---
-        mongo_uri = os.getenv("MONGO_URL") # Varmista että tämä vastaa .env tiedostoasi
+        # Käytetään ensisijaisesti MONGO_URL, mutta varalta myös MONGODB_URI
+        mongo_uri = os.getenv("MONGO_URL") or os.getenv("MONGODB_URI")
+        
         if not mongo_uri:
             logger.critical("❌ MONGO_URL puuttuu ympäristömuuttujista!")
             return
@@ -43,7 +45,7 @@ class TerasBot(commands.Bot):
             await self.db_client.admin.command('ping')
             self.db = self.db_client["terasbot_db"]
             self.config_col = self.db["config"]
-            logger.info("🗄️ Tietokantayhteys kunnossa.")
+            logger.info("🗄️ Tietokantayhteys muodostettu onnistuneesti.")
         except Exception as e:
             logger.error(f"❌ Tietokantavirhe: {e}")
             return
@@ -62,15 +64,16 @@ class TerasBot(commands.Bot):
             logger.warning(f"⚠️ Kansiota '{kansio}' ei löytynyt!")
 
     async def on_ready(self):
-        """Kun botti on yhdistetty ja komennot synkronoidaan."""
-        logger.info(f"🚀 Botti online: {self.user.name}")
-
-        # --- DEBUG-LISTAUS (Näyttää kaikki rekisteröidyt komennot) ---
+        """Suoritetaan kun botti on online."""
+        logger.info(f"🚀 Botti on online: {self.user.name}")
+        
+        # --- DEBUG-LISTAUS ---
+        # Haetaan kaikki botin löytämät komennot listaan
         all_commands = [cmd.name for cmd in self.tree.get_commands()]
-        logger.info(f"🔍 Löydettyjä komentoja: {len(all_commands)} kpl")
+        logger.info(f"🔍 Löydetyt komennot ({len(all_commands)} kpl):")
         logger.info(f"📋 Lista: {', '.join(all_commands)}")
-
-        # --- SYNKRONOINTI DISCORDIIN ---
+        
+        # --- SYNKRONOINTI ---
         try:
             logger.info("🔄 Synkronoidaan komentoja Discordiin...")
             synced = await self.tree.sync()
@@ -80,22 +83,25 @@ class TerasBot(commands.Bot):
             
         await self.change_presence(activity=discord.Game(name="Hallitsen palvelinta 🛠️"))
 
-# --- KÄYNNISTYS ---
+# --- KÄYNNISTYSLOGIIKKA ---
 async def start_bot():
-    token = os.getenv("TOKEN") # Varmista että .env tiedostossa on TOKEN
+    # Etsii tokenia useammalla mahdollisella nimellä
+    token = os.getenv("TOKEN") or os.getenv("DISCORD_TOKEN")
+    
     if not token:
-        logger.error("❌ TOKEN puuttuu asetuksista!")
+        logger.error("❌ TOKEN puuttuu! Varmista .env tiedostoon rivi: TOKEN=sinun_token")
         return
 
     bot = TerasBot()
+    
     async with bot:
         try:
             await bot.start(token)
         except Exception as e:
-            logger.error(f"❌ Käynnistysvirhe: {e}")
+            logger.error(f"❌ Virhe käynnistyksessä: {e}")
 
 if __name__ == "__main__":
     try:
         asyncio.run(start_bot())
     except KeyboardInterrupt:
-        logger.info("👋 Sammutettu.")
+        logger.info("👋 Botti sammutettu.")

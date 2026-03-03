@@ -28,14 +28,14 @@ class TerasBot(commands.Bot):
         )
         self.start_time = time.time()
         
-        # Twitch-moduulin vaatima config
+        # Twitch-moduulin vaatima config-sanakirja
         self.config = {
             'twitch_client_id': os.getenv("TWITCH_CLIENT_ID"),
             'twitch_client_secret': os.getenv("TWITCH_CLIENT_SECRET")
         }
 
     async def setup_hook(self):
-        """Suoritetaan botin käynnistyessä."""
+        """Suoritetaan botin käynnistyessä: Tietokanta ja Moduulien lataus."""
         
         # --- TIETOKANTAYHTEYS ---
         mongo_uri = os.getenv("MONGO_URL") or os.getenv("MONGODB_URI")
@@ -48,7 +48,7 @@ class TerasBot(commands.Bot):
             await self.db_client.admin.command('ping')
             self.db = self.db_client["terasbot_db"]
             
-            # KORJAUS: Määritetään config_col, jota kick.py tarvitsee
+            # KORJAUS: Määritetään config_col, jota kick.py ja muut moduulit tarvitsevat
             self.config_col = self.db["config"] 
             
             logger.info("🗄️ Tietokantayhteys muodostettu ja config_col määritetty.")
@@ -68,9 +68,9 @@ class TerasBot(commands.Bot):
                         logger.error(f"❌ Virhe moduulissa {filename}: {e}")
 
     async def on_ready(self):
-        """Kun botti on online."""
+        """Kun botti on online ja synkronointi suoritetaan."""
         try:
-            # Haetaan kaikki botin löytämät komennot listaan debuggausta varten
+            # Listataan komennot terminaaliin varmistusta varten
             all_cmds = [cmd.name for cmd in self.tree.get_commands()]
             logger.info(f"🔍 Löydetyt komennot ({len(all_cmds)} kpl): {', '.join(all_cmds)}")
             

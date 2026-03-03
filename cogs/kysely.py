@@ -1,6 +1,7 @@
 import discord
 from discord.ext import commands
 from discord import app_commands
+import datetime
 
 class Kysely(commands.Cog):
     def __init__(self, bot):
@@ -18,7 +19,7 @@ class Kysely(commands.Cog):
         """
         v_lista = []
         if vaihtoehdot:
-            # Siivotaan lista tyhjistä väleistä ja kohdista
+            # Siivotaan lista ja poistetaan tyhjät
             v_lista = [v.strip() for v in vaihtoehdot.split(',') if v.strip()]
             
             if len(v_lista) > 10:
@@ -32,12 +33,13 @@ class Kysely(commands.Cog):
         embed = discord.Embed(
             title="📊 Äänestys", 
             description=f"## {kysymys}\n\n", 
-            color=0xFFAA00 # Kultainen/Keltainen teema
+            color=0xFFAA00, # Kultainen teema
+            timestamp=datetime.datetime.now()
         )
         
-        # Lisätään botin ikoni pikkukuvaksi, jos mahdollista
-        if self.bot.user.avatar:
-            embed.set_thumbnail(url=self.bot.user.avatar.url)
+        # Käytetään botin display_avataria (varmempi kuin pelkkä avatar)
+        if self.bot.user.display_avatar:
+            embed.set_thumbnail(url=self.bot.user.display_avatar.url)
             
         embed.set_footer(
             text=f"Kyselyn aloitti: {interaction.user.display_name}", 
@@ -56,14 +58,19 @@ class Kysely(commands.Cog):
             emojit = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣", "8️⃣", "9️⃣", "🔟"]
             desc_teksti = ""
             for i, v in enumerate(v_lista):
-                desc_teksti += f"{emojit[i]} **{v}**\n"
+                # Varmistetaan ettei vaihtoehto ole liian pitkä (max 100 merkkiä per rivi)
+                siivottu_v = (v[:97] + '..') if len(v) > 100 else v
+                desc_teksti += f"{emojit[i]} **{siivottu_v}**\n"
             
             embed.description += desc_teksti
             msg = await interaction.followup.send(embed=embed)
             
             # Lisätään reaktiot yksi kerrallaan
             for i in range(len(v_lista)):
-                await msg.add_reaction(emojit[i])
+                try:
+                    await msg.add_reaction(emojit[i])
+                except discord.HTTPException:
+                    break # Keskeytetään jos tulee API-virhe
 
 async def setup(bot):
     await bot.add_cog(Kysely(bot))

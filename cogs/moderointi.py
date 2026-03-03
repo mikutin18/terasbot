@@ -2,6 +2,7 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 import datetime
+import asyncio
 from typing import Optional
 
 class Moderointi(commands.Cog):
@@ -19,7 +20,7 @@ class Moderointi(commands.Cog):
         
         await interaction.response.defer(ephemeral=True) 
         try:
-            # Tarkistetaan, että viestit eivät ole yli 14 päivää vanhoja
+            # Tarkistetaan, että viestit eivät ole yli 14 päivää vanhoja (Discordin API-rajoitus)
             def on_kaksi_viikkoa(m):
                 return (discord.utils.utcnow() - m.created_at).days < 14
 
@@ -37,12 +38,11 @@ class Moderointi(commands.Cog):
         if jasen == interaction.user:
             return await interaction.response.send_message("❌ Et voi laittaa itseäsi jäähylle.", ephemeral=True)
         
-        # Discordin rajoitus: max 28 päivää (40320 min)
         if minuutit > 40320:
             return await interaction.response.send_message("❌ Jäähy voi olla enintään 28 päivää (40320 minuuttia).", ephemeral=True)
 
         if jasen.top_role >= interaction.guild.me.top_role:
-            return await interaction.response.send_message("❌ Roolini ei riitä tämän käyttäjän muokkaamiseen.", ephemeral=True)
+            return await interaction.response.send_message("❌ Roolini ei riitä tämän käyttäjän muokkaamiseen. Siirrä roolini ylemmäs listassa!", ephemeral=True)
         
         kesto = datetime.timedelta(minutes=minuutit)
         try:
@@ -73,7 +73,7 @@ class Moderointi(commands.Cog):
     @app_commands.checks.bot_has_permissions(ban_members=True)
     async def banni(self, interaction: discord.Interaction, jasen: discord.Member, syy: str = "Ei syytä annettu", poista_viestit_paivilta: int = 0):
         if jasen.top_role >= interaction.guild.me.top_role:
-            return await interaction.response.send_message("❌ Hierarkiavirhe: Kohde on samalla tai ylemmällä tasolla.", ephemeral=True)
+            return await interaction.response.send_message("❌ Hierarkiavirhe: Kohde on samalla tai ylemmällä tasolla kuin botti.", ephemeral=True)
         
         if not 0 <= poista_viestit_paivilta <= 7:
             return await interaction.response.send_message("❌ Viestien poisto vain 0-7 päivän väliltä.", ephemeral=True)
@@ -86,18 +86,24 @@ class Moderointi(commands.Cog):
 
     # === BANNIEN POISTO (UNBAN) ===
     @app_commands.command(name="unban", description="🔓 Poista porttikielto ID:llä")
-    @app_commands.describe(kayttaja_id="Käyttäjän ID-numero")
+    @app_commands.describe(kayttaja_id="Käyttäjän ID-numero (esim. 123456789)")
     @app_commands.checks.has_permissions(ban_members=True)
     @app_commands.checks.bot_has_permissions(ban_members=True)
     async def unban(self, interaction: discord.Interaction, kayttaja_id: str):
         await interaction.response.defer()
         
         try:
-            user = await self.bot.fetch_user(int(kayttaja_id))
-            await interaction.guild.unban(user)
-            await interaction.followup.send(f"🔓 Porttikielto poistettu käyttäjältä **{user.name}**.")
-        except (ValueError, discord.NotFound):
-            await interaction.followup.send(f"❌ Käyttäjää ID:llä `{kayttaja_id}` ei löytynyt bännättyjen listalta.")
+            user_id = int(kayttaja_id)
+            # Yritetään hakea käyttäjä bännilistalta
+            try:
+                ban_entry = await interaction.guild.fetch_ban(discord.Object(id=user_id))
+                user = ban_entry.user
+                await interaction.guild.unban(user)
+                await interaction.followup.send(f"🔓 Porttikielto poistettu käyttäjältä **{user.name}**.")
+            except discord.NotFound:
+                await interaction.followup.send(f"❌ Käyttäjää ID:llä `{kayttaja_id}` ei löytynyt bännättyjen listalta.")
+        except ValueError:
+            await interaction.followup.send("❌ Annettu ID ei ole numero.")
         except Exception as e:
             await interaction.followup.send(f"❌ Tapahtui virhe: {e}")
 
@@ -111,7 +117,7 @@ class Moderointi(commands.Cog):
         if isinstance(error, app_commands.MissingPermissions):
             msg = "❌ Sinulla ei ole oikeuksia tähän komentoon!"
         elif isinstance(error, app_commands.BotMissingPermissions):
-            msg = "❌ Minulta puuttuu oikeudet! Tarkista, että roolini on tarpeeksi korkealla roolilistassa."
+            msg = "❌ Minulta puuttuu oikeudet! Tarkista, että roolini on tarpeeksi korkealla roolilistassa (vähintään kohteiden yläpuolella)."
         else:
             msg = f"❌ Tapahtui odottamaton virhe: {error}"
 

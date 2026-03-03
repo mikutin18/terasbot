@@ -28,7 +28,7 @@ class TerasBot(commands.Bot):
         )
         self.start_time = time.time()
         
-        # --- KORJAUS: Twitch-moduulin vaatima config-sanakirja ---
+        # Twitch-moduulin vaatima config
         self.config = {
             'twitch_client_id': os.getenv("TWITCH_CLIENT_ID"),
             'twitch_client_secret': os.getenv("TWITCH_CLIENT_SECRET")
@@ -47,7 +47,11 @@ class TerasBot(commands.Bot):
             self.db_client = AsyncIOMotorClient(mongo_uri)
             await self.db_client.admin.command('ping')
             self.db = self.db_client["terasbot_db"]
-            logger.info("🗄️ Tietokantayhteys muodostettu.")
+            
+            # KORJAUS: Määritetään config_col, jota kick.py tarvitsee
+            self.config_col = self.db["config"] 
+            
+            logger.info("🗄️ Tietokantayhteys muodostettu ja config_col määritetty.")
         except Exception as e:
             logger.error(f"❌ Tietokantavirhe: {e}")
             return
@@ -65,10 +69,13 @@ class TerasBot(commands.Bot):
 
     async def on_ready(self):
         """Kun botti on online."""
-        # Synkronoidaan slash-komennot
         try:
+            # Haetaan kaikki botin löytämät komennot listaan debuggausta varten
+            all_cmds = [cmd.name for cmd in self.tree.get_commands()]
+            logger.info(f"🔍 Löydetyt komennot ({len(all_cmds)} kpl): {', '.join(all_cmds)}")
+            
             synced = await self.tree.sync()
-            logger.info(f"🔄 Synkronoitu {len(synced)} slash-komentoa.")
+            logger.info(f"✅ Synkronoitu {len(synced)} slash-komentoa globaalisti.")
         except Exception as e:
             logger.error(f"❌ Synkronointivirhe: {e}")
 

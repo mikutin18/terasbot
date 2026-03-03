@@ -30,25 +30,20 @@ class Yhteiso(commands.Cog):
         self.kysymys_loop.cancel()
 
     # --- 💡 EHDOTUSLAATIKKO ---
-    @app_commands.command(name="aseta_ehdotuskanava", description="Määritä kanava ehdotuksille")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def aseta_ehdotuskanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await self.bot.config_col.update_one(
-            {"guild_id": interaction.guild.id},
-            {"$set": {"ehdotus_channel_id": kanava.id}},
-            upsert=True
-        )
-        await interaction.response.send_message(f"✅ Ehdotukset ohjattu kanavalle {kanava.mention}!", ephemeral=True)
-
     @app_commands.command(name="ehdota", description="Lähetä ehdotus yhteisölle")
+    @app_commands.describe(ehdotus="Kirjoita ehdotuksesi tähän")
     async def ehdota(self, interaction: discord.Interaction, ehdotus: str):
         conf = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
-        if not conf or not conf.get("ehdotus_channel_id"):
-            return await interaction.response.send_message("❌ Ehdotuskanavaa ei ole asetettu!", ephemeral=True)
+        
+        # Käytetään admin.py:ssä asetettua avainta 'suggest_channel_id'
+        channel_id = conf.get("suggest_channel_id") if conf else None
+        
+        if not channel_id:
+            return await interaction.response.send_message("❌ Ehdotuskanavaa ei ole asetettu! Admin voi asettaa sen komennolla `/aseta_ehdotuskanava`.", ephemeral=True)
 
-        kanava = interaction.guild.get_channel(conf["ehdotus_channel_id"])
+        kanava = interaction.guild.get_channel(int(channel_id))
         if not kanava:
-            return await interaction.response.send_message("❌ Ehdotuskanavaa ei löydy.", ephemeral=True)
+            return await interaction.response.send_message("❌ Ehdotuskanavaa ei löydy. Tarkista asetukset.", ephemeral=True)
 
         embed = discord.Embed(
             title="💡 Uusi ehdotus!",
@@ -65,33 +60,35 @@ class Yhteiso(commands.Cog):
         await msg.add_reaction("👎")
 
     # --- ❓ PÄIVÄN KYSYMYS ---
-    @app_commands.command(name="aseta_kysymyskanava", description="Määritä kanava päivän kysymyksille")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def aseta_kysymyskanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await self.bot.config_col.update_one(
-            {"guild_id": interaction.guild.id},
-            {"$set": {"kysymys_channel_id": kanava.id}},
-            upsert=True
-        )
-        await interaction.response.send_message(f"✅ Päivän kysymykset ilmestyvät kanavalle {kanava.mention}!", ephemeral=True)
-
     @app_commands.command(name="kysy_nyt", description="Lähetä satunnainen kysymys heti")
     @app_commands.checks.has_permissions(administrator=True)
     async def kysy_nyt(self, interaction: discord.Interaction):
         conf = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
-        if not conf or not conf.get("kysymys_channel_id"):
-            return await interaction.response.send_message("❌ Kanavaa ei ole asetettu!", ephemeral=True)
+        
+        # Käytetään admin.py:ssä asetettua avainta 'question_channel_id'
+        channel_id = conf.get("question_channel_id") if conf else None
+        
+        if not channel_id:
+            return await interaction.response.send_message("❌ Kysymyskanavaa ei ole asetettu! Admin voi asettaa sen komennolla `/aseta_kysymyskanava`.", ephemeral=True)
 
-        kanava = interaction.guild.get_channel(conf["kysymys_channel_id"])
+        kanava = interaction.guild.get_channel(int(channel_id))
         if kanava:
             kysymys = random.choice(KYSYMYKSET)
-            embed = discord.Embed(title="❓ Päivän Kysymys!", description=f"**{kysymys}**", color=discord.Color.blue())
+            embed = discord.Embed(
+                title="❓ Päivän Kysymys!", 
+                description=f"**{kysymys}**", 
+                color=discord.Color.blue(),
+                timestamp=discord.utils.utcnow()
+            )
             await kanava.send(embed=embed)
             await interaction.response.send_message("✅ Kysymys lähetetty!", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ Kanavaa ei löydy.", ephemeral=True)
 
     @tasks.loop(time=KYSYMYS_AIKA)
     async def kysymys_loop(self):
-        cursor = self.bot.config_col.find({"kysymys_channel_id": {"$exists": True}})
+        # Etsitään kaikki killat, joilla on kysymyskanava asetettuna
+        cursor = self.bot.config_col.find({"question_channel_id": {"$exists": True}})
         configs = await cursor.to_list(length=1000)
         
         if not configs:
@@ -111,12 +108,12 @@ class Yhteiso(commands.Cog):
                 guild = self.bot.get_guild(guild_id)
                 
                 if guild:
-                    kanava_id = conf.get("kysymys_channel_id")
+                    kanava_id = int(conf.get("question_channel_id"))
                     kanava = guild.get_channel(kanava_id)
                     if kanava:
                         await kanava.send(embed=embed)
             except Exception as e:
-                logger.error(f"Virhe lähetettäessä päivän kysymystä: {e}")
+                logger.error(f"Virhe lähetettäessä päivän kysymystä killassa {conf.get('guild_id')}: {e}")
 
     @kysymys_loop.before_loop
     async def before_kysymys_loop(self):

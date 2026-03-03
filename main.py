@@ -2,104 +2,88 @@ import discord
 from discord.ext import commands
 import os
 import asyncio
-import time
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 import logging
 
-# 1. Ladataan ympäristömuuttujat
+# Konfiguroidaan lokitus konsoliin
 load_dotenv()
-
-# 2. Loggausasetukset
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('terasbot')
 
 class TerasBot(commands.Bot):
     def __init__(self):
+        # TÄRKEÄÄ: Aktivoidaan kaikki tarvittavat oikeudet (Intents)
         intents = discord.Intents.default()
-        intents.members = True          
-        intents.message_content = True  
-        intents.presences = True        
+        intents.members = True          # Sallii jäsenlokit (liittyminen/poistuminen)
+        intents.message_content = True  # Sallii viestien lukemisen lokitusta varten
+        intents.presences = True        # Hyödyllinen striimitilojen seurantaan
 
         super().__init__(
             command_prefix="!", 
-            intents=intents,
+            intents=intents, 
             help_command=None
         )
-        self.start_time = time.time()
         
-        # Twitch-moduulin vaatima config-sanakirja
+        # Twitch-apitiedot talteen
         self.config = {
             'twitch_client_id': os.getenv("TWITCH_CLIENT_ID"),
             'twitch_client_secret': os.getenv("TWITCH_CLIENT_SECRET")
         }
 
     async def setup_hook(self):
-        """Suoritetaan botin käynnistyessä: Tietokanta ja Moduulien lataus."""
-        
-        # --- TIETOKANTAYHTEYS ---
+        """Suoritetaan ennen botin käynnistystä."""
+        # Tietokantayhteys
         mongo_uri = os.getenv("MONGO_URL") or os.getenv("MONGODB_URI")
-        if not mongo_uri:
-            logger.critical("❌ MONGO_URL puuttuu!")
-            return
+        self.db_client = AsyncIOMotorClient(mongo_uri)
+        self.db = self.db_client["terasbot_db"]
+        
+        # Määritetään config_col, jota admin.py ja lokit.py käyttävät
+        self.config_col = self.db["config"] 
 
-        try:
-            self.db_client = AsyncIOMotorClient(mongo_uri)
-            await self.db_client.admin.command('ping')
-            self.db = self.db_client["terasbot_db"]
-            
-            # KORJAUS: Määritetään config_col, jota kick.py ja muut moduulit tarvitsevat
-            self.config_col = self.db["config"] 
-            
-            logger.info("🗄️ Tietokantayhteys muodostettu ja config_col määritetty.")
-        except Exception as e:
-            logger.error(f"❌ Tietokantavirhe: {e}")
-            return
-
-        # --- MODUULIEN LATAUS ---
-        kansio = "cogs" 
-        if os.path.exists(f'./{kansio}'):
-            for filename in os.listdir(f'./{kansio}'):
-                if filename.endswith('.py') and not filename.startswith('__'):
-                    try:
-                        await self.load_extension(f"{kansio}.{filename[:-3]}")
-                        logger.info(f"✅ Moduuli ladattu: {filename}")
-                    except Exception as e:
-                        logger.error(f"❌ Virhe moduulissa {filename}: {e}")
+        # Ladataan kaikki moduulit cogs-kansioista
+        for filename in os.listdir('./cogs'):
+            if filename.endswith('.py') and not filename.startswith('__'):
+                try:
+                    await self.load_extension(f"cogs.{filename[:-3]}")
+                    logger.info(f"✅ Moduuli ladattu: {filename}")
+                except Exception as e:
+                    logger.error(f"❌ Virhe moduulissa {filename}: {e}")
 
     async def on_ready(self):
-        """Kun botti on online ja synkronointi suoritetaan."""
+        """Suoritetaan kun botti on yhdistänyt Discordiin."""
+        # Synkronoidaan slash-komennot globaalisti
         try:
-            # Listataan komennot terminaaliin varmistusta varten
-            all_cmds = [cmd.name for cmd in self.tree.get_commands()]
-            logger.info(f"🔍 Löydetyt komennot ({len(all_cmds)} kpl): {', '.join(all_cmds)}")
-            
             synced = await self.tree.sync()
             logger.info(f"✅ Synkronoitu {len(synced)} slash-komentoa globaalisti.")
         except Exception as e:
             logger.error(f"❌ Synkronointivirhe: {e}")
 
-        print("\n" + "="*30)
-        print("🤖 TERÄSBOT ON LIVENÄ!")
+        print("\n==============================")
+        print(f"🤖 TERÄSBOT ON LIVENÄ!")
         print(f"👤 Käyttäjä: {self.user}")
         print(f"📡 MongoDB: Yhteys OK")
-        print("="*30 + "\n")
+        print("==============================\n")
         
-        await self.change_presence(activity=discord.Game(name="Hallitsen palvelinta 🛠️"))
+        # Asetetaan botin tila
+        await self.change_presence(
+            activity=discord.Activity(
+                type=discord.ActivityType.watching, 
+                name="34 komentoa | /ohje"
+            )
+        )
 
-# --- KÄYNNISTYS ---
-async def start_bot():
-    token = os.getenv("TOKEN") or os.getenv("DISCORD_TOKEN")
-    if not token:
-        logger.error("❌ TOKEN puuttuu!")
-        return
-
+async def main():
     bot = TerasBot()
     async with bot:
+        token = os.getenv("TOKEN")
+        if not token:
+            logger.error("❌ DISCORD TOKEN PUUTTUU .ENV TIEDOSTOSTA!")
+            return
         await bot.start(token)
 
 if __name__ == "__main__":
     try:
-        asyncio.run(start_bot())
+        asyncio.run(main())
     except KeyboardInterrupt:
-        logger.info("👋 Sammutettu.")
+        logger.info("👋 Botti sammutettu manuaalisesti.")

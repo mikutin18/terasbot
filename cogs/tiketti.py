@@ -2,11 +2,14 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 import asyncio
+import logging
+
+logger = logging.getLogger('terasbot')
 
 # --- 1. TIKETIN SISÄLLÄ OLEVAT NAPIT ---
 class TikettiHallinta(discord.ui.View):
     def __init__(self):
-        super().__init__(timeout=None) # Pysyvä näkymä
+        super().__init__(timeout=None) # Pysyvä näkymä (Persistent)
 
     @discord.ui.button(label="Sulje tiketti", style=discord.ButtonStyle.danger, custom_id="close_ticket_now", emoji="🔒")
     async def close_button(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -16,11 +19,14 @@ class TikettiHallinta(discord.ui.View):
             await interaction.channel.delete()
         except discord.Forbidden:
             await interaction.followup.send("❌ Minulla ei ole oikeuksia poistaa tätä kanavaa!", ephemeral=True)
+        except Exception as e:
+            logger.error(f"Virhe tiketin sulkemisessa: {e}")
 
 # --- 2. ALKUPERÄINEN TIKETIN AVAUSNAPPI ---
 class TikettiAvaus(discord.ui.View):
-    def __init__(self):
-        super().__init__(timeout=None) # Pysyvä näkymä
+    def __init__(self, bot):
+        self.bot = bot
+        super().__init__(timeout=None) # Pysyvä näkymä (Persistent)
 
     @discord.ui.button(label="Avaa Tiketti", style=discord.ButtonStyle.primary, custom_id="open_ticket_pysyva", emoji="📩")
     async def open_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
@@ -34,25 +40,32 @@ class TikettiAvaus(discord.ui.View):
 
         await interaction.response.defer(ephemeral=True)
 
+        # Haetaan asetukset tietokannasta (kategoria-asetusta varten)
+        conf = await self.bot.config_col.find_one({"guild_id": guild.id})
+        
         # Määritetään oikeudet
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(read_messages=False),
-            user: discord.PermissionOverwrite(read_messages=True, send_messages=True, attach_files=True),
+            user: discord.PermissionOverwrite(read_messages=True, send_messages=True, attach_files=True, embed_links=True),
             guild.me: discord.PermissionOverwrite(read_messages=True, send_messages=True, manage_channels=True)
         }
 
         # --- KATEGORIAN ETSINTÄ ---
-        # Etsitään kategoria nimeltä "TUKI" (case-insensitive)
-        kategoria = discord.utils.get(guild.categories, name="TUKI")
+        kategoria = None
+        if conf and conf.get("ticket_channel_id"):
+            setup_kanava = guild.get_channel(conf["ticket_channel_id"])
+            if setup_kanava and setup_kanava.category:
+                kategoria = setup_kanava.category
+        
         if not kategoria:
-            kategoria = discord.utils.get(guild.categories, name="tuki")
+            kategoria = discord.utils.get(guild.categories, name="TUKI") or discord.utils.get(guild.categories, name="tuki")
 
         try:
-            # Luodaan kanava määritettyyn kategoriaan
+            # Luodaan kanava
             channel = await guild.create_text_channel(
                 name=f"tiketti-{user.name}",
                 overwrites=overwrites,
-                category=kategoria, # Jos kategoria on None, se luo kanavan ilman kategoriaa
+                category=kategoria,
                 reason=f"Tiketti käyttäjälle {user.name}"
             )
             
@@ -61,6 +74,8 @@ class TikettiAvaus(discord.ui.View):
                 description=f"Moi {user.mention}! Kerro asiasi tässä, niin ylläpito vastaa mahdollisimman pian.\n\nVoit sulkea tiketin alla olevasta napista.",
                 color=discord.Color.blue()
             )
+            if self.bot.user.display_avatar:
+                embed.set_thumbnail(url=self.bot.user.display_avatar.url)
             embed.set_footer(text=f"Käyttäjä-ID: {user.id}")
             
             await channel.send(embed=embed, view=TikettiHallinta())
@@ -68,15 +83,23 @@ class TikettiAvaus(discord.ui.View):
             
         except Exception as e:
             await interaction.followup.send(f"❌ Virhe tiketin luonnissa: {e}")
+            logger.error(f"Tiketti-error: {e}")
 
 # --- 3. PÄÄMODUULI ---
 class Tiketti(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="aseta_tikettipiste", description="📍 Luo viesti, josta voi avata tikettejä")
+    @app_commands.command(name="tikettipaneeli", description="📍 Luo viesti, josta voi avata tikettejä")
     @app_commands.checks.has_permissions(administrator=True)
     async def ticket_setup(self, interaction: discord.Interaction):
+        # Päivitetään tietokantaan, että tämä on nykyinen tikettipiste
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"ticket_channel_id": interaction.channel.id}},
+            upsert=True
+        )
+
         embed = discord.Embed(
             title="Asiakaspalvelu & Tuki",
             description=(
@@ -87,11 +110,11 @@ class Tiketti(commands.Cog):
             ),
             color=discord.Color.green()
         )
-        if self.bot.user.avatar:
-            embed.set_thumbnail(url=self.bot.user.avatar.url)
+        if self.bot.user.display_avatar:
+            embed.set_thumbnail(url=self.bot.user.display_avatar.url)
         
-        await interaction.channel.send(embed=embed, view=TikettiAvaus())
-        await interaction.response.send_message("✅ Tikettipiste luotu!", ephemeral=True)
+        await interaction.channel.send(embed=embed, view=TikettiAvaus(self.bot))
+        await interaction.response.send_message("✅ Tikettipaneeli luotu ja asetukset tallennettu!", ephemeral=True)
 
     @app_commands.command(name="sulje_tiketti", description="🔒 Sulkee nykyisen tiketin")
     @app_commands.checks.has_permissions(manage_channels=True)
@@ -105,5 +128,6 @@ class Tiketti(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Tiketti(bot))
-    bot.add_view(TikettiAvaus())
+    # Rekisteröidään näkymät botin käynnistykseen, jotta ne toimivat restartin jälkeen
+    bot.add_view(TikettiAvaus(bot))
     bot.add_view(TikettiHallinta())

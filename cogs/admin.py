@@ -11,7 +11,7 @@ class Admin(commands.Cog):
 
     @app_commands.command(name="ohje", description="📖 Näytä botin virallinen ohjekirja")
     async def ohje(self, interaction: discord.Interaction):
-        """Listaa kaikki botin 33 komentoa kategorioittain."""
+        """Listaa kaikki botin 34 komentoa kategorioittain."""
         embed = discord.Embed(
             title="🤖 TeräsBot Ohjekirja", 
             description="Tässä on listaus kaikista saatavilla olevista komennoista.",
@@ -19,7 +19,7 @@ class Admin(commands.Cog):
         )
         
         embed.add_field(name="⚙️ Admin & Asetukset", 
-            value="`/synkkaa`, `/restart`, `/massatwitch`, `/aseta_tervetuloa`, `/aseta_ehdotuskanava`, `/aseta_twitchkanava`, `/aseta_kickkanava`, `/aseta_jasenrooli`, `/massaroolitus`, `/testaa_tietokanta` ", inline=False)
+            value="`/synkkaa`, `/restart`, `/massatwitch`, `/aseta_tervetuloa`, `/aseta_ehdotuskanava`, `/aseta_twitchkanava`, `/aseta_kickkanava`, `/aseta_lokikanava`, `/aseta_jasenrooli`, `/massaroolitus`, `/testaa_tietokanta` ", inline=False)
         
         embed.add_field(name="🛡️ Moderointi", 
             value="`/tyhjenna`, `/jaahy`, `/potki`, `/banni`, `/unban` (ID:llä)", inline=False)
@@ -33,8 +33,19 @@ class Admin(commands.Cog):
         embed.add_field(name="🎨 Viihde & Infolaitteet", 
             value="`/vankila`, `/wanted`, `/kayttaja_info`, `/palvelin_info`, `/testaa_tervehdys` ", inline=False)
 
-        embed.set_footer(text="Yhteensä 33 komentoa | Admin-oikeudet vaaditaan asetuksiin.")
+        embed.set_footer(text="Yhteensä 34 komentoa | Admin-oikeudet vaaditaan asetuksiin.")
         await interaction.response.send_message(embed=embed)
+
+    @app_commands.command(name="aseta_lokikanava", description="🛡️ Valitse kanava moderointilokeille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_modlog(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        """Asettaa kanavan, jonne viestien poistot ja muokkaukset logataan."""
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"modlog_channel_id": str(kanava.id)}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Moderointilokit ohjattu: {kanava.mention}", ephemeral=True)
 
     @app_commands.command(name="massatwitch", description="💜 Lisää tietyn roolin jäsenet Twitch-seurantaan")
     @app_commands.checks.has_permissions(administrator=True)
@@ -121,7 +132,7 @@ class Admin(commands.Cog):
         rooli = interaction.guild.get_role(int(role_id))
         laskuri = 0
         for m in interaction.guild.members:
-            if rooli not in m.roles and not m.bot:
+            if rooli and rooli not in m.roles and not m.bot:
                 try:
                     await m.add_roles(rooli)
                     laskuri += 1

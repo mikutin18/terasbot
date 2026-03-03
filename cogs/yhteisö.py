@@ -8,7 +8,7 @@ import logging
 
 logger = logging.getLogger('terasbot')
 
-# 📝 VALTAVA KYSYMYSPATTERISTO (Säilytetty ennallaan)
+# 📝 VALTAVA KYSYMYSPATTERISTO
 KYSYMYKSET = [
     "Ananas pizzaan, kyllä vai ei?", "Mikä on kaikkien aikojen paras tarinapeli?",
     "Jos saisit yhden supervoiman, mikä se olisi?", "Mitä peliä odotat eniten tällä hetkellä?",
@@ -16,7 +16,6 @@ KYSYMYKSET = [
     "Kahvi vai tee? Vai ei kumpikaan?", "Minkä roskaruokaketjun ruoka on parasta?",
     "Oletko aamuvirkku vai yökukkuja?", "Menneisyys vai tulevaisuus (aikamatka)?",
     "Uskotko avaruusolioihin?", "Lentäminen vai näkymättömyys?"
-    # ... (muut kysymyksesi säilyvät tässä)
 ]
 
 # Asetetaan kello 08:00 Suomen aikaa (UTC+2 talvella)
@@ -55,7 +54,7 @@ class Yhteiso(commands.Cog):
             title="💡 Uusi ehdotus!",
             description=f"**{ehdotus}**",
             color=discord.Color.gold(),
-            timestamp=datetime.datetime.now()
+            timestamp=discord.utils.utcnow()
         )
         embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url if interaction.user.display_avatar else None)
         embed.set_footer(text="Mitä mieltä olet? Äänestä alta!")
@@ -92,7 +91,6 @@ class Yhteiso(commands.Cog):
 
     @tasks.loop(time=KYSYMYS_AIKA)
     async def kysymys_loop(self):
-        # Haetaan kaikki palvelimet, joilla on kanava asetettuna
         cursor = self.bot.config_col.find({"kysymys_channel_id": {"$exists": True}})
         configs = await cursor.to_list(length=1000)
         
@@ -104,18 +102,25 @@ class Yhteiso(commands.Cog):
             title="❓ Päivän Kysymys!", 
             description=f"**{kysymys}**", 
             color=discord.Color.blue(),
-            timestamp=datetime.datetime.now()
+            timestamp=discord.utils.utcnow()
         )
 
         for conf in configs:
-            # Korjaus: Varmistetaan että guild_id on int
-            guild_id = int(conf.get("guild_id"))
-            guild = self.bot.get_guild(guild_id)
-            
-            if guild:
-                kanava_id = conf.get("kysymys_channel_id")
-                kanava = guild.get_channel(kanava_id)
-                if kanava:
-                    try:
+            try:
+                guild_id = int(conf.get("guild_id"))
+                guild = self.bot.get_guild(guild_id)
+                
+                if guild:
+                    kanava_id = conf.get("kysymys_channel_id")
+                    kanava = guild.get_channel(kanava_id)
+                    if kanava:
                         await kanava.send(embed=embed)
-                        await
+            except Exception as e:
+                logger.error(f"Virhe lähetettäessä päivän kysymystä: {e}")
+
+    @kysymys_loop.before_loop
+    async def before_kysymys_loop(self):
+        await self.bot.wait_until_ready()
+
+async def setup(bot):
+    await bot.add_cog(Yhteiso(bot))

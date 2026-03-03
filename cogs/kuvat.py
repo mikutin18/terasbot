@@ -13,26 +13,29 @@ class Kuvat(commands.Cog):
 
     # --- 🚔 VANKILA ---
     @app_commands.command(name="vankila", description="🚔 Heitä kaveri virtuaalivankilaan!")
+    @app_commands.describe(jasen="Jäsen jonka haluat vangita")
     async def vankila(self, interaction: discord.Interaction, jasen: discord.Member):
         await interaction.response.defer()
         
         try:
-            avatar_url = jasen.display_avatar.with_size(256).with_format("png")
-            kuva_bytes = await avatar_url.read()
+            # Luetaan avatarin tavut
+            avatar_bytes = await jasen.display_avatar.with_size(256).with_format("png").read()
             
-            with Image.open(io.BytesIO(kuva_bytes)) as img:
+            with Image.open(io.BytesIO(avatar_bytes)) as img:
                 img = img.convert("RGBA")
+                # Muutetaan kuva harmaasävyiseksi (mustavalkoinen vankila-look)
                 vankila_kuva = img.convert("L").convert("RGBA")
                 piirra = ImageDraw.Draw(vankila_kuva)
                 leveys, korkeus = vankila_kuva.size
                 
-                kalterin_leveys = leveys // 15
-                vali = kalterin_leveys * 2
+                # Piirretään kalterit
+                kalterin_leveys = leveys // 12
+                vali = kalterin_leveys
                 
                 for x in range(0, leveys, kalterin_leveys + vali):
                     piirra.rectangle(
                         [x, 0, x + kalterin_leveys, korkeus], 
-                        fill=(30, 30, 30, 220)
+                        fill=(20, 20, 20, 200) # Tummanharmaat kalterit
                     )
                 
                 output = io.BytesIO()
@@ -51,28 +54,46 @@ class Kuvat(commands.Cog):
 
     # --- 🤠 WANTED ---
     @app_commands.command(name="wanted", description="🤠 Luo etsintäkuulutus Wanted-posterilla!")
+    @app_commands.describe(jasen="Etsintäkuulutettava henkilö")
     async def wanted(self, interaction: discord.Interaction, jasen: discord.Member):
         await interaction.response.defer()
         palkkio = f"${random.randint(100, 1000000):,}"
 
         try:
-            avatar_url = jasen.display_avatar.with_size(512).with_format("png")
-            kuva_bytes = await avatar_url.read()
+            avatar_bytes = await jasen.display_avatar.with_size(512).with_format("png").read()
 
+            # Luodaan posterin pohja
             width, height = 750, 1000
             base = Image.new('RGBA', (width, height), (242, 218, 172, 255))
             draw = ImageDraw.Draw(base)
 
-            # Fonttien haku - lisätty polkuja
-            f_path = next((p for p in ["ARIAL.TTF", "arial.ttf", "./ARIAL.TTF", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if os.path.exists(p)), None)
-            f_wanted = ImageFont.truetype(f_path, 110) if f_path else ImageFont.load_default()
-            f_reward = ImageFont.truetype(f_path, 80) if f_path else ImageFont.load_default()
-            f_sub = ImageFont.truetype(f_path, 50) if f_path else ImageFont.load_default()
+            # Etsitään sopiva fontti eri järjestelmistä
+            f_path = None
+            fontti_vaihtoehdot = [
+                "arial.ttf", "Arial.ttf", 
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                "C:\\Windows\\Fonts\\arial.ttf"
+            ]
+            for p in fontti_vaihtoehdot:
+                if os.path.exists(p):
+                    f_path = p
+                    break
 
+            # Ladataan fontit
+            if f_path:
+                f_wanted = ImageFont.truetype(f_path, 110)
+                f_reward = ImageFont.truetype(f_path, 80)
+                f_sub = ImageFont.truetype(f_path, 50)
+            else:
+                f_wanted = f_reward = f_sub = ImageFont.load_default()
+
+            # Tekstit
             draw.text((375, 100), "WANTED", font=f_wanted, fill=(35, 35, 35), anchor="mm")
-            draw.text((375, 190), "FOR REPEATED BAN EVASION", font=f_sub, fill=(35, 35, 35), anchor="mm")
+            draw.text((375, 190), "FOR BAD VIBES", font=f_sub, fill=(35, 35, 35), anchor="mm")
 
-            with Image.open(io.BytesIO(kuva_bytes)).convert("RGBA") as av_img:
+            with Image.open(io.BytesIO(avatar_bytes)).convert("RGBA") as av_img:
+                # Muutetaan avatar seepian väriseksi tai mustavalkoiseksi posteriin
                 av_img = av_img.convert("L").resize((500, 500))
                 base.paste(av_img, (125, 250)) 
 
@@ -95,7 +116,7 @@ class Kuvat(commands.Cog):
             await interaction.followup.send("❌ Wanted-posterin luonnissa tapahtui virhe.")
 
     # --- 📊 TILA ---
-    @app_commands.command(name="tila", description="📊 Tarkista botin tekninen kunto ja viive")
+    @app_commands.command(name="tila", description="📊 Tarkista botin tekninen kunto")
     async def tila(self, interaction: discord.Interaction):
         viive = round(self.bot.latency * 1000)
         
@@ -104,10 +125,11 @@ class Kuvat(commands.Cog):
         embed.add_field(name="Tietokanta", value="✅ Yhdistetty", inline=True)
         embed.add_field(name="Palvelimet", value=f"🏠 {len(self.bot.guilds)} kpl", inline=True)
         
-        # Lisätään uptime (jos määritetty main.py:ssä)
         if hasattr(self.bot, 'start_time'):
             kesto = int(time.time() - self.bot.start_time)
-            embed.add_field(name="Päälläoloaika", value=f"⏱️ {kesto // 3600}h {(kesto % 3600) // 60}m", inline=False)
+            tunnit = kesto // 3600
+            minuutit = (kesto % 3600) // 60
+            embed.add_field(name="Päälläoloaika", value=f"⏱️ {tunnit}h {minuutit}m", inline=False)
         
         embed.set_footer(text="TeräsBot • Kaikki järjestelmät toiminnassa")
         await interaction.response.send_message(embed=embed)

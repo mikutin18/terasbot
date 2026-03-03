@@ -39,33 +39,17 @@ class Admin(commands.Cog):
     @app_commands.command(name="massatwitch", description="💜 Lisää tietyn roolin jäsenet Twitch-seurantaan")
     @app_commands.checks.has_permissions(administrator=True)
     async def mass_twitch(self, interaction: discord.Interaction, rooli: discord.Role):
+        """Käy läpi roolin jäsenet ja lisää heidät tietokantaan."""
         await interaction.response.defer(ephemeral=True)
         twitch_col = self.bot.db["twitch_users"]
         lisatyt = 0
 
         for jasen in rooli.members:
             if not jasen.bot:
+                # Puhdistetaan nimi (Discord-nimi -> oletettu Twitch-nimi)
                 nimi = jasen.display_name.lower().replace(" ", "")
                 exists = await twitch_col.find_one({"guild_id": interaction.guild.id, "twitch_name": nimi})
                 if not exists:
-                    await twitch_col.insert_one({"guild_id": interaction.guild.id, "twitch_name": nimi, "last_status": "offline"})
-                    lisatyt += 1
-
-        await interaction.followup.send(f"✅ Lisätty {lisatyt} jäsentä roolista **{rooli.name}** seurantaan.")
-
-    # --- JÄRJESTELMÄKOMENNOT ---
-    @app_commands.command(name="synkkaa", description="🔄 Päivitä komennot")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def synkkaa(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-        synced = await self.bot.tree.sync()
-        await interaction.followup.send(f"✅ Synkronoitu {len(synced)} komentoa globaalisti!")
-
-    @app_commands.command(name="restart", description="🔌 Käynnistä uudelleen")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def restart(self, interaction: discord.Interaction):
-        await interaction.response.send_message("🔄 Käynnistetään uudelleen...")
-        os.execv(sys.executable, ['python'] + sys.argv)
-
-async def setup(bot):
-    await bot.add_cog(Admin(bot))
+                    await twitch_col.insert_one({
+                        "guild_id": interaction.guild.id, 
+                        "twitch_name

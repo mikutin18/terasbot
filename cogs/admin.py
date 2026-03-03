@@ -21,8 +21,8 @@ class Admin(commands.Cog):
         embed.add_field(name="⚙️ Admin & Asetukset", 
             value="`/synkkaa`, `/restart`, `/massatwitch`, `/aseta_tervetuloa`, `/aseta_ehdotuskanava`, `/aseta_twitchkanava`, `/aseta_kickkanava`, `/aseta_lokikanava`, `/aseta_jasenrooli`, `/massaroolitus`, `/testaa_tietokanta` ", inline=False)
         
-        embed.add_field(name="🛡️ Moderointi", 
-            value="`/tyhjenna`, `/jaahy`, `/potki`, `/banni`, `/unban` (ID:llä)", inline=False)
+        embed.add_field(name="🛡️ Moderointi & Lokit", 
+            value="`/tyhjenna`, `/jaahy`, `/potki`, `/banni`, `/unban` (ID:llä)\n*Botti lokittaa automaattisesti viestien poistot, muokkaukset sekä jäsenliikenteen.*", inline=False)
         
         embed.add_field(name="🎥 Striimit (Twitch & Kick)", 
             value="`/twitch_lisaa`, `/twitch_poista`, `/twitch_lista`, `/kick_lisaa`, `/kick_poista`, `/kick_lista`, `/massatwitch` ", inline=False)
@@ -36,6 +36,8 @@ class Admin(commands.Cog):
         embed.set_footer(text="Yhteensä 34 komentoa | Admin-oikeudet vaaditaan asetuksiin.")
         await interaction.response.send_message(embed=embed)
 
+    # --- ASETUSKOMENNOT ---
+
     @app_commands.command(name="aseta_lokikanava", description="🛡️ Valitse kanava moderointilokeille")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_modlog(self, interaction: discord.Interaction, kanava: discord.TextChannel):
@@ -46,30 +48,6 @@ class Admin(commands.Cog):
             upsert=True
         )
         await interaction.response.send_message(f"✅ Moderointilokit ohjattu: {kanava.mention}", ephemeral=True)
-
-    @app_commands.command(name="massatwitch", description="💜 Lisää tietyn roolin jäsenet Twitch-seurantaan")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def mass_twitch(self, interaction: discord.Interaction, rooli: discord.Role):
-        """Käy läpi roolin jäsenet ja lisää heidät tietokantaan."""
-        await interaction.response.defer(ephemeral=True)
-        twitch_col = self.bot.db["twitch_users"]
-        lisatyt = 0
-
-        for jasen in rooli.members:
-            if not jasen.bot:
-                nimi = jasen.display_name.lower().replace(" ", "")
-                exists = await twitch_col.find_one({"guild_id": interaction.guild.id, "twitch_name": nimi})
-                if not exists:
-                    await twitch_col.insert_one({
-                        "guild_id": interaction.guild.id, 
-                        "twitch_name": nimi, 
-                        "last_status": "offline"
-                    })
-                    lisatyt += 1
-
-        await interaction.followup.send(f"✅ Lisätty {lisatyt} jäsentä roolista **{rooli.name}** seurantaan.")
-
-    # --- KANAVA-ASETUKSET ---
 
     @app_commands.command(name="aseta_tervetuloa", description="👋 Aseta tervetulokanava")
     @app_commands.checks.has_permissions(administrator=True)
@@ -121,18 +99,46 @@ class Admin(commands.Cog):
         )
         await interaction.response.send_message(f"✅ Jäsen-rooli asetettu: **{rooli.name}**", ephemeral=True)
 
-    @app_commands.command(name="massaroolitus", description="👥 Anna jäsenrooli kaikille")
+    # --- MASSATOIMINNOT ---
+
+    @app_commands.command(name="massatwitch", description="💜 Lisää tietyn roolin jäsenet Twitch-seurantaan")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def mass_twitch(self, interaction: discord.Interaction, rooli: discord.Role):
+        await interaction.response.defer(ephemeral=True)
+        twitch_col = self.bot.db["twitch_users"]
+        lisatyt = 0
+
+        for jasen in rooli.members:
+            if not jasen.bot:
+                nimi = jasen.display_name.lower().replace(" ", "")
+                exists = await twitch_col.find_one({"guild_id": interaction.guild.id, "twitch_name": nimi})
+                if not exists:
+                    await twitch_col.insert_one({
+                        "guild_id": interaction.guild.id, 
+                        "twitch_name": nimi, 
+                        "last_status": "offline"
+                    })
+                    lisatyt += 1
+
+        await interaction.followup.send(f"✅ Lisätty {lisatyt} jäsentä roolista **{rooli.name}** seurantaan.")
+
+    @app_commands.command(name="massaroolitus", description="👥 Anna jäsenrooli kaikille joilta se puuttuu")
     @app_commands.checks.has_permissions(administrator=True)
     async def mass_role(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         conf = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
         role_id = conf.get("member_role_id") if conf else None
+        
         if not role_id:
             return await interaction.followup.send("❌ Aseta ensin rooli komennolla `/aseta_jasenrooli`.")
+            
         rooli = interaction.guild.get_role(int(role_id))
+        if not rooli:
+            return await interaction.followup.send("❌ Tallennettua roolia ei löytynyt palvelimelta.")
+
         laskuri = 0
         for m in interaction.guild.members:
-            if rooli and rooli not in m.roles and not m.bot:
+            if rooli not in m.roles and not m.bot:
                 try:
                     await m.add_roles(rooli)
                     laskuri += 1

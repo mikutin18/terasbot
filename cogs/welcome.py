@@ -1,9 +1,12 @@
 import discord
 from discord.ext import commands
 from discord import app_commands
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont
 import io
 import os
+import logging
+
+logger = logging.getLogger('terasbot')
 
 # --- 1. ROOLINAPIT (Näkymä) ---
 class RooliValinta(discord.ui.View):
@@ -25,7 +28,7 @@ class RooliValinta(discord.ui.View):
         
         if not config or config_key not in config:
             return await interaction.response.send_message(
-                "❌ Tätä roolia ei ole vielä määritetty hallintapaneelista.", ephemeral=True
+                "❌ Tätä roolia ei ole vielä määritetty ylläpitäjän toimesta (`/aseta_jasenrooli`).", ephemeral=True
             )
         
         role_id = config[config_key]
@@ -33,15 +36,18 @@ class RooliValinta(discord.ui.View):
         
         if not rooli:
             return await interaction.response.send_message(
-                "❌ Roolia ei löytynyt. Ylläpito on ehkä poistanut sen.", ephemeral=True
+                "❌ Roolia ei löytynyt palvelimelta.", ephemeral=True
             )
         
-        if rooli in interaction.user.roles:
-            await interaction.user.remove_roles(rooli)
-            await interaction.response.send_message(f"🗑️ Rooli **{rooli.name}** poistettu!", ephemeral=True)
-        else:
-            await interaction.user.add_roles(rooli)
-            await interaction.response.send_message(f"✅ Sinulle on annettu rooli: **{rooli.name}**!", ephemeral=True)
+        try:
+            if rooli in interaction.user.roles:
+                await interaction.user.remove_roles(rooli)
+                await interaction.response.send_message(f"🗑️ Rooli **{rooli.name}** poistettu!", ephemeral=True)
+            else:
+                await interaction.user.add_roles(rooli)
+                await interaction.response.send_message(f"✅ Sinulle on annettu rooli: **{rooli.name}**!", ephemeral=True)
+        except discord.Forbidden:
+            await interaction.response.send_message("❌ Minulla ei ole oikeuksia hallita tätä roolia. Tarkista roolihierarkia!", ephemeral=True)
 
 # --- 2. TERVETULOA-MODUULI ---
 class Welcome(commands.Cog):
@@ -50,6 +56,7 @@ class Welcome(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member):
+        """Suoritetaan kun uusi jäsen liittyy."""
         await self.send_welcome_message(member)
 
     @app_commands.command(name="testaa_tervetuloa", description="🧪 Testaa tervetuloviestin ulkoasua")
@@ -57,7 +64,7 @@ class Welcome(commands.Cog):
     async def testaa_tervetuloa(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         await self.send_welcome_message(interaction.user)
-        await interaction.followup.send("✅ Testiviesti lähetetty!", ephemeral=True)
+        await interaction.followup.send("✅ Testiviesti lähetetty määritetylle tervetulokanavalle!", ephemeral=True)
 
     async def send_welcome_message(self, member):
         config = await self.bot.config_col.find_one({"guild_id": member.guild.id})
@@ -73,36 +80,42 @@ class Welcome(commands.Cog):
             with Image.new('RGBA', (width, height), (25, 25, 30, 255)) as base:
                 draw = ImageDraw.Draw(base)
                 
-                # Fontit
-                f_path = next((p for p in ["ARIAL.TTF", "arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"] if os.path.exists(p)), None)
+                # Fonttien etsintä
+                f_path = None
+                font_list = ["arial.ttf", "ARIAL.TTF", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
+                for p in font_list:
+                    if os.path.exists(p):
+                        f_path = p
+                        break
+
                 f_iso = ImageFont.truetype(f_path, 45) if f_path else ImageFont.load_default()
                 f_nimi = ImageFont.truetype(f_path, 65) if f_path else ImageFont.load_default()
 
-                # Korostuspalkki
+                # Visuaalinen korostus
                 draw.rectangle([0, 0, 35, height], fill=(45, 85, 255, 255))
                 
-                # Avatarin käsittely (pyöristettynä)
-                av_bytes = await member.display_avatar.with_format("png").read()
-                with Image.open(io.BytesIO(av_bytes)).convert("RGBA").resize((240, 240)) as av_img:
-                    # Luodaan pyöreä maski
-                    mask = Image.new('L', (240, 240), 0)
-                    mask_draw = ImageDraw.Draw(mask)
-                    mask_draw.ellipse((0, 0, 240, 240), fill=255)
-                    
-                    # Liitetään avatar maskin avulla
-                    base.paste(av_img, (100, 80), mask) 
+                # Avatarin käsittely
+                try:
+                    av_bytes = await member.display_avatar.with_format("png").read()
+                    with Image.open(io.BytesIO(av_bytes)).convert("RGBA").resize((240, 240)) as av_img:
+                        mask = Image.new('L', (240, 240), 0)
+                        mask_draw = ImageDraw.Draw(mask)
+                        mask_draw.ellipse((0, 0, 240, 240), fill=255)
+                        base.paste(av_img, (100, 80), mask) 
+                except Exception as av_err:
+                    logger.error(f"Avatar error: {av_err}")
 
-                # Tekstit
+                # Tekstien piirto
                 draw.text((380, 110), "TERVETULOA", font=f_iso, fill=(45, 85, 255))
                 draw.text((380, 170), member.name.upper()[:15], font=f_nimi, fill="white")
                 draw.text((380, 260), f"Olet palvelimen {member.guild.member_count}. jäsen.", font=f_iso, fill=(200, 200, 200))
 
-                # Tallennus
+                # Muunnos Discordin ymmärtämään muotoon
                 out = io.BytesIO()
                 base.save(out, format="PNG")
                 out.seek(0)
 
-                # --- Viestin lähetys ---
+                # Lähetys
                 view = RooliValinta(self.bot)
                 embed = discord.Embed(
                     title=f"👋 Tervehdys, {member.display_name}!",
@@ -119,9 +132,9 @@ class Welcome(commands.Cog):
                 out.close()
 
         except Exception as e:
-            print(f"⚠️ Virhe tervetuloviestissä: {e}")
+            logger.error(f"⚠️ Virhe tervetuloviestissä: {e}")
 
 async def setup(bot):
     await bot.add_cog(Welcome(bot))
-    # Rekisteröidään pysyvä näkymä
+    # Rekisteröidään pysyvä näkymä jotta napit toimivat restartin jälkeen
     bot.add_view(RooliValinta(bot))

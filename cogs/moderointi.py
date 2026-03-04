@@ -13,25 +13,23 @@ class Moderointi(commands.Cog):
         deleted = await interaction.channel.purge(limit=maara)
         await interaction.followup.send(f"✅ Poistettu {len(deleted)} viestiä.")
 
-    @app_commands.command(name="jaahy", description="⏳ Laita käyttäjä jäähylle (timeout)")
-    @app_commands.checks.has_permissions(moderate_members=True)
+    @app_commands.command(name="jaahy", description="⏳ Laita käyttäjä jäähylle")
     async def timeout(self, interaction: discord.Interaction, kayttaja: discord.Member, minuutit: int):
         import datetime
-        duration = datetime.timedelta(minutes=minuutit)
-        await kayttaja.timeout(duration)
-        await interaction.response.send_message(f"⏳ **{kayttaja.display_name}** asetettu jäähylle {minuutit} minuutiksi.")
+        await kayttaja.timeout(datetime.timedelta(minutes=minuutit))
+        await interaction.response.send_message(f"⏳ {kayttaja.display_name} on jäähdytyksellä.")
 
-    @app_commands.command(name="potki", description="👢 Potki käyttäjä palvelimelta")
-    @app_commands.checks.has_permissions(kick_members=True)
-    async def kick(self, interaction: discord.Interaction, kayttaja: discord.Member, syy: str = "Ei syytä"):
-        await kayttaja.kick(reason=syy)
-        await interaction.response.send_message(f"👢 **{kayttaja.display_name}** on potkittu. Syy: {syy}")
-
-    @app_commands.command(name="banni", description="🔨 Anna porttikielto")
+    @app_commands.command(name="unban", description="🔨 Poista porttikielto ID:llä")
     @app_commands.checks.has_permissions(ban_members=True)
-    async def ban(self, interaction: discord.Interaction, kayttaja: discord.Member, syy: str = "Ei syytä"):
-        await kayttaja.ban(reason=syy)
-        await interaction.response.send_message(f"🔨 **{kayttaja.display_name}** on bannattu. Syy: {syy}")
+    async def unban(self, interaction: discord.Interaction, kayttaja_id: str):
+        user = await self.bot.fetch_user(int(kayttaja_id))
+        await interaction.guild.unban(user)
+        await interaction.response.send_message(f"🔨 Porttikielto poistettu: {user.name}")
+
+    @app_commands.command(name="kayttaja_info", description="👤 Näytä käyttäjän tiedot")
+    async def user_info(self, interaction: discord.Interaction, kayttaja: discord.Member = None):
+        kayttaja = kayttaja or interaction.user
+        await interaction.response.send_message(f"👤 **Nimi:** {kayttaja.name}\nLiittynyt: {kayttaja.joined_at.strftime('%d.%m.%Y')}")
 
 async def setup(bot):
     await bot.add_cog(Moderointi(bot))

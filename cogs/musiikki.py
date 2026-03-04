@@ -3,25 +3,27 @@ from discord import app_commands
 from discord.ext import commands
 import yt_dlp
 import asyncio
-import static_ffmpeg  # Lisätty automaattinen ffmpeg-hallinta
+import static_ffmpeg
 
 class Musiikki(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Lisätään ffmpeg polkuihin automaattisesti käynnistyksessä
+        # Varmistetaan ffmpeg-polut heti käynnistyksessä
         static_ffmpeg.add_paths()
         
         self.FFMPEG_OPTIONS = {
             'before_options': '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5',
             'options': '-vn'
         }
+        
+        # Optimoitu haku äänistriimejä varten
         self.YDL_OPTIONS = {
             'format': 'bestaudio/best',
-            'noplaylist': 'True',
-            # Lisätty tuki, jotta YouTube-haut toimivat vakaammin
+            'noplaylist': True,
             'quiet': True,
             'no_warnings': True,
-            'extract_flat': 'in_playlist'
+            'default_search': 'auto',
+            'source_address': '0.0.0.0' # Auttaa joissain verkkoympäristöissä
         }
 
     @app_commands.command(name="liity", description="🔊 Botti liittyy puhekanavallesi")
@@ -55,17 +57,18 @@ class Musiikki(commands.Cog):
         
         try:
             with yt_dlp.YoutubeDL(self.YDL_OPTIONS) as ydl:
-                # Etsitään video
+                # Etsitään video ja poimitaan suora striimilinkki
                 info = ydl.extract_info(f"ytsearch:{haku}", download=False)
-                if 'entries' in info:
+                if 'entries' in info and len(info['entries']) > 0:
                     video = info['entries'][0]
                 else:
-                    video = info
+                    return await interaction.followup.send("❌ Kappaletta ei löytynyt.")
                 
+                # TÄRKEÄÄ: Käytetään yt-dlp:n tarjoamaa suoraa striimi-URL:ia
                 url = video['url']
                 title = video['title']
             
-            # Luodaan äänilähde käyttäen static-ffmpeg:n tarjoamaa polkua
+            # Luodaan äänilähde hyödyntäen static-ffmpeg-polkua
             source = await discord.FFmpegOpusAudio.from_probe(url, **self.FFMPEG_OPTIONS)
             
             if vc.is_playing():
@@ -75,13 +78,14 @@ class Musiikki(commands.Cog):
             await interaction.followup.send(f"🎶 Soitetaan nyt: **{title}**")
             
         except Exception as e:
-            await interaction.followup.send(f"❌ Soitto epäonnistui: {e}")
+            print(f"DEBUG: Musiikkivirhe -> {e}")
+            await interaction.followup.send(f"❌ Soitto epäonnistui. YouTube saattaa estää yhteyden palvelimelta.")
 
     @app_commands.command(name="pysäytä", description="⏹️ Lopeta musiikki ja poistu")
     async def stop(self, interaction: discord.Interaction):
         if interaction.guild.voice_client:
             await interaction.guild.voice_client.disconnect()
-            await interaction.response.send_message("⏹️ Musiikki lopetettu.")
+            await interaction.response.send_message("⏹️ Musiikki lopetettu ja poistuttu kanavalta.")
         else:
             await interaction.response.send_message("❌ En ole puhekanavalla.", ephemeral=True)
 

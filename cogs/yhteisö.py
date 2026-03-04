@@ -8,19 +8,15 @@ class Yhteisö(commands.Cog):
 
     @app_commands.command(name="ehdota", description="💡 Lähetä kehitysehdotus")
     async def suggest(self, interaction: discord.Interaction, ehdotus: str):
-        embed = discord.Embed(title="💡 Uusi ehdotus", description=ehdotus, color=0x00ff00)
-        embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
-        await interaction.response.send_message("Kiitos ehdotuksesta!", ephemeral=True)
-        # Tähän voi lisätä kanavan haun aseta_ehdotuskanava -asetuksesta
-        await interaction.channel.send(embed=embed)
+        await interaction.response.send_message("💡 Ehdotus lähetetty!", ephemeral=True)
+        await interaction.channel.send(f"💡 **Uusi ehdotus:** {ehdotus}")
 
     @app_commands.command(name="tunnustus", description="🕵️ Lähetä nimetön tunnustus")
     async def confess(self, interaction: discord.Interaction, viesti: str):
-        embed = discord.Embed(title="🕵️ Nimetön tunnustus", description=viesti, color=0x2f3136)
-        await interaction.response.send_message("Tunnustus lähetetty!", ephemeral=True)
-        await interaction.channel.send(embed=embed)
+        await interaction.response.send_message("🕵️ Tunnustus lähetetty nimettömänä.", ephemeral=True)
+        await interaction.channel.send(f"🕵️ **Nimetön tunnustus:** {viesti}")
 
-    @app_commands.command(name="kysy_nyt", description="❓ Kysy jotain botilta tai yhteisöltä")
+    @app_commands.command(name="kysy_nyt", description="❓ Kysy jotain yhteisöltä")
     async def ask(self, interaction: discord.Interaction, kysymys: str):
         await interaction.response.send_message(f"❓ **{interaction.user.display_name} kysyy:** {kysymys}")
 

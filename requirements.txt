@@ -4,5 +4,6 @@ dnspython
 python-dotenv
 requests
 Pillow
-PyNaCl
 yt-dlp
+PyNaCl
+davey

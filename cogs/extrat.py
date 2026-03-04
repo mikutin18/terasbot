@@ -26,14 +26,16 @@ class Extrat(commands.Cog):
     async def coin(self, interaction: discord.Interaction):
         await interaction.response.send_message(f"🪙 Tuloksesi: **{random.choice(['Kruuna', 'Klaava'])}**")
 
-    @app_commands.command(name="läpsäise", description="🖐️ Läpsäise jotakuta")
-    async def slap(self, interaction: discord.Interaction, kayttaja: discord.Member):
-        await interaction.response.send_message(f"🖐️ **{interaction.user.display_name}** läpsäisi käyttäjää **{kayttaja.display_name}**!")
+    @app_commands.command(name="kps", description="✂️ Kivi-paperi-sakset bottia vastaan")
+    async def rps(self, interaction: discord.Interaction, valinta: str):
+        vaihtoehdot = ["kivi", "paperi", "sakset"]
+        botin_valinta = random.choice(vaihtoehdot)
+        await interaction.response.send_message(f"Sinä: {valinta} | Botti: {botin_valinta}")
 
-    @app_commands.command(name="wanted", description="🕵️ Tee etsintäkuulutus")
-    async def wanted(self, interaction: discord.Interaction, kayttaja: discord.Member = None):
-        kayttaja = kayttaja or interaction.user
-        await interaction.response.send_message(f"🕵️ **{kayttaja.display_name}** on etsintäkuulutettu! Palkkio: 10,000,000€")
+    @app_commands.command(name="palvelin_info", description="📊 Näytä palvelimen tiedot")
+    async def server_info(self, interaction: discord.Interaction):
+        guild = interaction.guild
+        await interaction.response.send_message(f"📊 **{guild.name}**\nJäseniä: {guild.member_count}")
 
 async def setup(bot):
     await bot.add_cog(Extrat(bot))

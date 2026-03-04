@@ -69,7 +69,7 @@ class TerasBot(commands.Bot):
         await self.change_presence(
             activity=discord.Activity(
                 type=discord.ActivityType.watching, 
-                name="34 komentoa | /ohje"
+                name="Vahdin palvelimia"
             )
         )
 
@@ -87,3 +87,4 @@ if __name__ == "__main__":
         asyncio.run(main())
     except KeyboardInterrupt:
         logger.info("👋 Botti sammutettu manuaalisesti.")
+

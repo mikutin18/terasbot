@@ -1,10 +1,10 @@
+yt-dlp>=2024.12.06
 discord.py
 motor
 dnspython
 python-dotenv
 requests
 Pillow
-yt-dlp
 PyNaCl
 davey
 static-ffmpeg

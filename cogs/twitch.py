@@ -1,41 +1,63 @@
 import discord
-from discord import app_commands
 from discord.ext import commands, tasks
+import aiohttp
+import os
+from datetime import datetime
 
 class Twitch(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.check_twitch.start()
+        self.twitch_check.start()
+        # Twitch API tunnukset .env tiedostosta
+        self.client_id = os.getenv("TWITCH_CLIENT_ID")
+        self.client_secret = os.getenv("TWITCH_CLIENT_SECRET")
+        self.access_token = None
 
-    @app_commands.command(name="twitch_lisaa", description="💜 Lisää Twitch-kanava seurantaan")
-    async def add_twitch(self, interaction: discord.Interaction, tunnus: str):
-        col = self.bot.db["twitch_users"]
-        tunnus = tunnus.lower()
-        await col.update_one(
-            {"guild_id": interaction.guild.id, "twitch_name": tunnus},
-            {"$set": {"last_status": "offline"}},
-            upsert=True
-        )
-        await interaction.response.send_message(f"✅ Lisätty **{tunnus}** seurantaan!", ephemeral=True)
-
-    @app_commands.command(name="twitch_poista", description="❌ Poista Twitch-kanava seurannasta")
-    async def remove_twitch(self, interaction: discord.Interaction, tunnus: str):
-        col = self.bot.db["twitch_users"]
-        await col.delete_one({"guild_id": interaction.guild.id, "twitch_name": tunnus.lower()})
-        await interaction.response.send_message(f"🗑️ Poistettu **{tunnus}** seurannasta.", ephemeral=True)
-
-    @app_commands.command(name="twitch_lista", description="📜 Näytä kaikki seuratut Twitch-kanavat")
-    async def list_twitch(self, interaction: discord.Interaction):
-        col = self.bot.db["twitch_users"]
-        users = await col.find({"guild_id": interaction.guild.id}).to_list(length=100)
-        if not users: return await interaction.response.send_message("Ei seurattavia kanavia.")
-        lista = "\n".join([f"• {u['twitch_name']}" for u in users])
-        await interaction.response.send_message(f"**Seurattavat Twitch-kanavat:**\n{lista}", ephemeral=True)
+    async def get_access_token(self):
+        url = f"https://id.twitch.tv/oauth2/token?client_id={self.client_id}&client_secret={self.client_secret}&grant_type=client_credentials"
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url) as resp:
+                data = await resp.json()
+                self.access_token = data.get("access_token")
 
     @tasks.loop(minutes=2)
-    async def check_twitch(self):
-        # Tähän tulee varsinainen Twitch API -tarkistuslogiikka
-        pass
+    async def twitch_check(self):
+        if not self.access_token:
+            await self.get_access_token()
 
-async def setup(bot):
-    await bot.add_cog(Twitch(bot))
+        # Haetaan kaikki seurattavat striimaajat tietokannasta
+        streamers = await self.bot.db.streamers.find().to_list(length=100)
+        # Haetaan kanava-asetus (mihin viestit lähetetään)
+        config = await self.bot.config_col.find_one({"type": "channels"})
+        
+        if not config or "twitch_channel_id" not in config:
+            return
+
+        target_channel_id = int(config["twitch_channel_id"])
+        channel = self.bot.get_channel(target_channel_id)
+        if not channel:
+            return
+
+        headers = {
+            "Client-ID": self.client_id,
+            "Authorization": f"Bearer {self.access_token}"
+        }
+
+        async with aiohttp.ClientSession() as session:
+            for streamer in streamers:
+                name = streamer['name']
+                url = f"https://api.twitch.tv/helix/streams?user_login={name}"
+                
+                async with session.get(url, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        streams = data.get("data", [])
+
+                        if streams: # STRIIMAAJA ON LIVE
+                            if not streamer.get("is_live", False):
+                                # Lähetetään ilmoitus
+                                stream_data = streams[0]
+                                embed = discord.Embed(
+                                    title=f"💜 {name} on nyt livenä!",
+                                    description=f"**Peli:** {stream_data['game_name']}\n**Otsikko:** {stream_data['title']}",
+                                    url=f"

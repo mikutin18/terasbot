@@ -1,42 +1,23 @@
 import discord
-from discord.ext import commands
 from discord import app_commands
-from PIL import Image, ImageDraw, ImageOps
-import io
+from discord.ext import commands
 
 class Kuvat(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="wanted", description="🤠 Luo etsintäkuulutus!")
-    async def wanted(self, interaction: discord.Interaction, jasen: discord.Member):
-        # (Wanted-koodi tässä...)
-        await interaction.response.send_message("Wanted-poster luotu!")
+    @app_commands.command(name="vankila", description="⛓️ Laita joku vankilaan")
+    async def jail(self, interaction: discord.Interaction, kayttaja: discord.Member = None):
+        kayttaja = kayttaja or interaction.user
+        await interaction.response.send_message(f"⛓️ **{kayttaja.display_name}** on heitetty kaltereiden taakse!")
 
-    @app_commands.command(name="vankila", description="⚖️ Joutuuko joku telkien taakse?")
-    async def vankila(self, interaction: discord.Interaction, jasen: discord.Member):
-        await interaction.response.defer()
-        
-        # Haetaan avatar
-        avatar_bytes = await jasen.display_avatar.with_format("png").read()
-        
-        with Image.open(io.BytesIO(avatar_bytes)).convert("RGBA") as av:
-            # Tehdään kuvasta mustavalkoinen vankilatyyliin
-            av = ImageOps.grayscale(av).resize((500, 500))
-            
-            # Lisätään kalterit (tämä on yksinkertaistettu esimerkki)
-            draw = ImageDraw.Draw(av)
-            for x in range(0, 500, 50):
-                draw.line([(x, 0), (x, 500)], fill=0, width=15)
-            
-            output = io.BytesIO()
-            av.save(output, format="PNG")
-            output.seek(0)
-            
-            await interaction.followup.send(
-                content=f"⛓️ **{jasen.display_name}** on vangittu!",
-                file=discord.File(output, filename="vankila.png")
-            )
+    @app_commands.command(name="siteeraa", description="📜 Tee hieno sitaatti viestistä")
+    async def quote(self, interaction: discord.Interaction, teksti: str, kuka: str):
+        await interaction.response.send_message(f'📜 "{teksti}" - *{kuka}*')
+
+    @app_commands.command(name="lause", description="✍️ Generoi satunnainen viisaus")
+    async def sentence(self, interaction: discord.Interaction):
+        await interaction.response.send_message("✍️ *'Se joka striimaa, hän myös voittaa.'*")
 
 async def setup(bot):
     await bot.add_cog(Kuvat(bot))

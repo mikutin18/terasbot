@@ -16,55 +16,60 @@ class Admin(commands.Cog):
             color=0x2d55ff
         )
         
-        # ⚙️ Admin - 12 listattua + /ohje (Koodissa yhteensä 13)
+        # ⚙️ Admin & Asetukset (13 komentoa sisältäen /ohje)
         embed.add_field(
             name="⚙️ Admin & Asetukset", 
-            value="`/synkkaa`, `/restart`, `/aseta_tervetuloa`, `/aseta_ehdotuskanava`, `/aseta_twitchkanava`, `/aseta_kickkanava`, `/aseta_lokikanava`, `/aseta_jasenrooli`, `/aseta_striimaajarooli`, `/massaroolitus`, `/massatwitch`, `/testaa_tietokanta` ", 
+            value="`/synkkaa`, `/restart`, `/aseta_ilmoituskanava`, `/aseta_tervetuloa`, `/aseta_ehdotuskanava`, `/aseta_twitchkanava`, `/aseta_kickkanava`, `/aseta_lokikanava`, `/aseta_jasenrooli`, `/aseta_striimaajarooli`, `/massaroolitus`, `/massatwitch`, `/testaa_tietokanta` ", 
             inline=False
         )
         
-        # 🎵 Musiikki - 4 komentoa
+        # 🎵 Musiikki (4 komentoa)
         embed.add_field(
             name="🎵 Musiikki", 
             value="`/soita`, `/ohita`, `/jono`, `/pysäytä` ", 
             inline=False
         )
         
-        # 🛡️ Moderointi - 6 komentoa
+        # 🛡️ Moderointi (6 komentoa)
         embed.add_field(
             name="🛡️ Moderointi", 
             value="`/tyhjenna`, `/jaahy`, `/potki`, `/banni`, `/unban`, `/kayttaja_info` ", 
             inline=False
         )
         
-        # 🎥 Striimit - 6 komentoa
+        # 🎥 Striimit (6 komentoa)
         embed.add_field(
             name="🎥 Striimit", 
             value="`/twitch_lisaa`, `/twitch_poista`, `/twitch_lista`, `/kick_lisaa`, `/kick_poista`, `/kick_lista` ", 
             inline=False
         )
         
-        # 📩 Yhteisö - 7 komentoa
+        # 📩 Yhteisö (7 komentoa - Huom: testaa_tervetuloa poistettu, mutta kello 12 automaatio on taustalla)
         embed.add_field(
             name="📩 Yhteisö", 
-            value="`/tikettipaneeli`, `/sulje_tiketti`, `/ehdota`, `/kysy_nyt`, `/kysely`, `/testaa_tervetuloa`, `/tunnustus` ", 
+            value="`/tikettipaneeli`, `/sulje_tiketti`, `/ehdota`, `/kysy_nyt`, `/kysely`, `/tunnustus` ", 
             inline=False
         )
         
-        # 🎨 Viihde - 11 komentoa
+        # 🎨 Viihde (11 komentoa)
         embed.add_field(
             name="🎨 Viihde", 
             value="`/vankila`, `/wanted`, `/palvelin_info`, `/kasipallo`, `/rakkausmittari`, `/kolikko`, `/noppa`, `/kps`, `/siteeraa`, `/lause`, `/läpsäise` ", 
             inline=False
         )
         
-        # Alatunniste vastaamaan tavoitettasi
         embed.set_footer(text="🤖 TeräsBot v2.0 | Yhteensä 47 komentoa | Status: Online ✅")
         embed.timestamp = discord.utils.utcnow()
         
         await interaction.response.send_message(embed=embed)
 
-    # --- ASETUSKOMENNOT (Tallentavat MongoDB-tietokantaan) ---
+    # --- ASETUSKOMENNOT ---
+
+    @app_commands.command(name="aseta_ilmoituskanava", description="📢 Aseta kanava automaattisille päiväviesteille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_announce_channel(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"announcement_channel_id": str(kanava.id)}}, upsert=True)
+        await interaction.response.send_message(f"✅ Automaattiset viestit ohjattu kanavalle: {kanava.mention}")
 
     @app_commands.command(name="aseta_tervetuloa", description="👋 Aseta tervetulokanava")
     @app_commands.checks.has_permissions(administrator=True)
@@ -134,7 +139,7 @@ class Admin(commands.Cog):
     @app_commands.command(name="massaroolitus", description="👥 Anna tietty rooli kaikille jäsenille")
     @app_commands.checks.has_permissions(administrator=True)
     async def mass_role(self, interaction: discord.Interaction, rooli: discord.Role):
-        await interaction.response.send_message(f"⏳ Aloitetaan roolin {rooli.name} jako kaikille...")
+        await interaction.response.defer()
         count = 0
         for member in interaction.guild.members:
             if rooli not in member.roles:
@@ -148,6 +153,7 @@ class Admin(commands.Cog):
     @app_commands.checks.has_permissions(administrator=True)
     async def mass_t(self, interaction: discord.Interaction, rooli: discord.Role):
         await interaction.response.send_message(f"💜 Lisätään roolin {rooli.name} jäseniä seurantaan...")
+        # Logiikka tähän tarvittaessa
         await interaction.followup.send("✅ Massalisäys suoritettu.")
 
 async def setup(bot):

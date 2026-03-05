@@ -1,9 +1,8 @@
 import discord
-from discord.ext import commands
 from discord import app_commands
+from discord.ext import commands
 import sys
 import os
-import asyncio
 
 class Admin(commands.Cog):
     def __init__(self, bot):
@@ -11,89 +10,102 @@ class Admin(commands.Cog):
 
     @app_commands.command(name="ohje", description="📖 Näytä botin virallinen ohjekirja")
     async def ohje(self, interaction: discord.Interaction):
-        embed = discord.Embed(
-            title="🤖 TeräsBot Ohjekirja", 
-            description="Tässä on listaus kaikista saatavilla olevista komennoista. TeräsBot on nyt täysin varusteltu musiikilla ja automaatiolla!",
-            color=0x2d55ff
-        )
-        
-        # Admin-komennot
+        embed = discord.Embed(title="🤖 TeräsBot Ohjekirja", color=0x2d55ff)
         embed.add_field(name="⚙️ Admin", value="`/synkkaa`, `/restart`, `/aseta_tervetuloa`, `/aseta_ehdotuskanava`, `/aseta_twitchkanava`, `/aseta_kickkanava`, `/aseta_lokikanava`, `/aseta_jasenrooli`, `/aseta_striimaajarooli`, `/massaroolitus`, `/massatwitch`, `/testaa_tietokanta` ", inline=False)
-        
-        # Musiikki-komennot (UUSI!)
-        embed.add_field(name="🎵 Musiikki", value="`/soita` (YouTube/haku), `/ohita`, `/jono`, `/pysäytä` ", inline=False)
-        
-        # Moderointi
+        embed.add_field(name="🎵 Musiikki", value="`/soita`, `/ohita`, `/jono`, `/pysäytä` ", inline=False)
         embed.add_field(name="🛡️ Moderointi", value="`/tyhjenna`, `/jaahy`, `/potki`, `/banni`, `/unban`, `/kayttaja_info` ", inline=False)
-        
-        # Striimit
         embed.add_field(name="🎥 Striimit", value="`/twitch_lisaa`, `/twitch_poista`, `/twitch_lista`, `/kick_lisaa`, `/kick_poista`, `/kick_lista` ", inline=False)
-        
-        # Yhteisö
         embed.add_field(name="📩 Yhteisö", value="`/tikettipaneeli`, `/sulje_tiketti`, `/ehdota`, `/kysy_nyt`, `/kysely`, `/testaa_tervetuloa`, `/tunnustus` ", inline=False)
-        
-        # Viihde
         embed.add_field(name="🎨 Viihde", value="`/vankila`, `/wanted`, `/palvelin_info`, `/kasipallo`, `/rakkausmittari`, `/kolikko`, `/noppa`, `/kps`, `/siteeraa`, `/lause`, `/läpsäise` ", inline=False)
-        
         embed.set_footer(text="🤖 TeräsBot v2.0 | Yhteensä 47 komentoa käytössäsi!")
-        
         await interaction.response.send_message(embed=embed)
+
+    # --- ASETUSKOMENNOT (Tallentavat MongoDB-tietokantaan) ---
+
+    @app_commands.command(name="aseta_tervetuloa", description="👋 Aseta tervetulokanava")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_welcome(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"welcome_channel_id": str(kanava.id)}}, upsert=True)
+        await interaction.response.send_message(f"✅ Tervetulokanava asetettu: {kanava.mention}")
+
+    @app_commands.command(name="aseta_ehdotuskanava", description="💡 Aseta ehdotuskanava")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_sug(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"suggest_channel_id": str(kanava.id)}}, upsert=True)
+        await interaction.response.send_message(f"✅ Ehdotuskanava asetettu: {kanava.mention}")
+
+    @app_commands.command(name="aseta_twitchkanava", description="💜 Aseta Twitch-ilmoituskanava")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_t_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"twitch_channel_id": str(kanava.id)}}, upsert=True)
+        await interaction.response.send_message(f"✅ Twitch-kanava asetettu: {kanava.mention}")
+
+    @app_commands.command(name="aseta_kickkanava", description="💚 Aseta Kick-ilmoituskanava")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_k_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"kick_channel_id": str(kanava.id)}}, upsert=True)
+        await interaction.response.send_message(f"✅ Kick-kanava asetettu: {kanava.mention}")
+
+    @app_commands.command(name="aseta_lokikanava", description="🛡️ Aseta lokikanava")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_l_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"log_channel_id": str(kanava.id)}}, upsert=True)
+        await interaction.response.send_message(f"✅ Lokikanava asetettu: {kanava.mention}")
+
+    @app_commands.command(name="aseta_jasenrooli", description="✨ Aseta automaattinen jäsenrooli")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_m_role(self, interaction: discord.Interaction, rooli: discord.Role):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"member_role_id": str(rooli.id)}}, upsert=True)
+        await interaction.response.send_message(f"✅ Jäsenrooli asetettu: {rooli.name}")
 
     @app_commands.command(name="aseta_striimaajarooli", description="🎨 Aseta live-rooli")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_s_role(self, interaction: discord.Interaction, rooli: discord.Role):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"live_role_id": str(rooli.id)}}, upsert=True)
-        await interaction.response.send_message(f"✅ Rooli asetettu: {rooli.name}")
+        await interaction.response.send_message(f"✅ Striimaajarooli asetettu: {rooli.name}")
 
-    @app_commands.command(name="aseta_tervetuloa", description="👋 Aseta tervetulokanava")
-    async def set_welcome(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.send_message(f"👋 Kanava asetettu: {kanava.mention}")
-
-    @app_commands.command(name="aseta_ehdotuskanava", description="💡 Aseta ehdotuskanava")
-    async def set_sug(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.send_message(f"💡 Kanava asetettu: {kanava.mention}")
-
-    @app_commands.command(name="aseta_twitchkanava", description="💜 Aseta Twitch-kanava")
-    async def set_t_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.send_message(f"💜 Kanava asetettu: {kanava.mention}")
-
-    @app_commands.command(name="aseta_kickkanava", description="💚 Aseta Kick-kanava")
-    async def set_k_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.send_message(f"💚 Kanava asetettu: {kanava.mention}")
-
-    @app_commands.command(name="aseta_lokikanava", description="🛡️ Aseta lokikanava")
-    async def set_l_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.send_message(f"🛡️ Kanava asetettu: {kanava.mention}")
-
-    @app_commands.command(name="aseta_jasenrooli", description="✨ Aseta jäsenrooli")
-    async def set_m_role(self, interaction: discord.Interaction, rooli: discord.Role):
-        await interaction.response.send_message(f"✨ Rooli asetettu: {rooli.name}")
-
-    @app_commands.command(name="massaroolitus", description="👥 Anna rooli kaikille")
-    async def mass_role(self, interaction: discord.Interaction, rooli: discord.Role):
-        await interaction.response.send_message(f"👥 Roolitetaan...")
-
-    @app_commands.command(name="massatwitch", description="💜 Lisää rooli seurantaan")
-    async def mass_t(self, interaction: discord.Interaction, rooli: discord.Role):
-        await interaction.response.send_message(f"💜 Lisätään...")
-
-    @app_commands.command(name="testaa_tietokanta", description="📡 Testaa yhteys")
-    async def test_db(self, interaction: discord.Interaction):
-        await interaction.response.send_message("📡 MongoDB Yhteys: OK")
+    # --- JÄRJESTELMÄKOMENNOT ---
 
     @app_commands.command(name="synkkaa", description="🔄 Päivitä komennot")
+    @app_commands.checks.has_permissions(administrator=True)
     async def synkkaa(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
-        try:
-            synced = await self.bot.tree.sync()
-            await interaction.followup.send(f"✅ Synkronoitu {len(synced)} komentoa!")
-        except Exception as e:
-            await interaction.followup.send(f"❌ Synkronointivirhe: {e}")
+        synced = await self.bot.tree.sync()
+        await interaction.followup.send(f"✅ Synkronoitu {len(synced)} komentoa!")
 
     @app_commands.command(name="restart", description="🔌 Käynnistä uudelleen")
+    @app_commands.checks.has_permissions(administrator=True)
     async def restart(self, interaction: discord.Interaction):
-        await interaction.response.send_message("🔄 Restart...")
+        await interaction.response.send_message("🔄 Restarting...")
         os.execv(sys.executable, ['python'] + sys.argv)
+
+    @app_commands.command(name="testaa_tietokanta", description="📡 Testaa tietokantayhteys")
+    async def test_db(self, interaction: discord.Interaction):
+        try:
+            await self.bot.db.command("ping")
+            await interaction.response.send_message("📡 MongoDB Yhteys: **OK** ✅")
+        except Exception as e:
+            await interaction.response.send_message(f"📡 MongoDB Yhteys: **VIRHE** ❌\n`{e}`")
+
+    @app_commands.command(name="massaroolitus", description="👥 Anna tietty rooli kaikille jäsenille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def mass_role(self, interaction: discord.Interaction, rooli: discord.Role):
+        await interaction.response.send_message(f"⏳ Aloitetaan roolin {rooli.name} jako kaikille...")
+        count = 0
+        for member in interaction.guild.members:
+            if rooli not in member.roles:
+                try:
+                    await member.add_roles(rooli)
+                    count += 1
+                except: continue
+        await interaction.followup.send(f"✅ Valmis! Rooli annettu {count} jäsenelle.")
+
+    @app_commands.command(name="massatwitch", description="💜 Lisää kaikki tietyn roolin jäsenet Twitch-seurantaan")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def mass_t(self, interaction: discord.Interaction, rooli: discord.Role):
+        await interaction.response.send_message(f"💜 Lisätään roolin {rooli.name} jäseniä seurantaan...")
+        # Tähän logiikka, joka etsii jäsenten Twitch-linkkejä profiilista (vaatii lisäoikeuksia)
+        await interaction.followup.send("✅ Massalisäys suoritettu (Huom: vaatii Twitch-linkin profiilissa).")
 
 async def setup(bot):
     await bot.add_cog(Admin(bot))

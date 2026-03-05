@@ -5,17 +5,17 @@ import aiohttp
 from aiohttp import web
 import os
 
-class Twitch(commands.Cog): # LUOKAN NIMI KORJATTU
+class Twitch(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Luetaan Railwayn muuttujat
+        # Luetaan Railwayn ympäristömuuttujat
         self.client_id = os.environ.get("TWITCH_ID")
         self.client_secret = os.environ.get("TWITCH_SECRET")
         self.base_url = os.environ.get("APP_URL") 
         self.secret_token = "terasbot_webhook_secret_2026"
         
         self.access_token = None
-        # Käynnistetään palvelin taustalla
+        # Käynnistetään Webhook-palvelin taustalla
         self.bot.loop.create_task(self.start_webhook_server())
 
     async def get_access_token(self):
@@ -36,10 +36,10 @@ class Twitch(commands.Cog): # LUOKAN NIMI KORJATTU
         await runner.setup()
         site = web.TCPSite(runner, '0.0.0.0', port)
         await site.start()
-        print(f"🌐 Webhook-palvelin livenä portissa {port}")
+        print(f"🌐 Twitch Webhook-palvelin livenä portissa {port}")
 
     async def twitch_webhook_handler(self, request):
-        """Käsittelee Twitchin lähettämät reaaliaikaiset ilmoitukset."""
+        """Käsittelee Twitchin lähettämät reaaliaikaiset ilmoitukset (Eventsub)."""
         if request.headers.get("Twitch-Eventsub-Message-Type") == "webhook_callback_verification":
             data = await request.json()
             return web.Response(text=data['challenge'])
@@ -50,6 +50,7 @@ class Twitch(commands.Cog): # LUOKAN NIMI KORJATTU
             twitch_name = data['event']['broadcaster_user_login']
             display_name = data['event']['broadcaster_user_name']
             
+            # Etsitään kaikki palvelimet, jotka seuraavat tätä käyttäjää
             cursor = self.bot.db.twitch_users.find({"twitch_name": twitch_name.lower()})
             async for entry in cursor:
                 config = await self.bot.config_col.find_one({"guild_id": entry['guild_id']})
@@ -66,9 +67,10 @@ class Twitch(commands.Cog): # LUOKAN NIMI KORJATTU
 
         return web.Response(status=200)
 
+    # --- SLASH KOMENNOT (4 KPL) ---
+
     @app_commands.command(name="twitch_lista", description="📜 Näytä kaikki seurattavat Twitch-kanavat")
     async def twitch_list(self, interaction: discord.Interaction):
-        """Listaa seurattavat kanavat tietokannasta."""
         await interaction.response.defer(ephemeral=False)
         cursor = self.bot.db.twitch_users.find({"guild_id": interaction.guild.id})
         users = await cursor.to_list(length=100)
@@ -86,7 +88,6 @@ class Twitch(commands.Cog): # LUOKAN NIMI KORJATTU
 
     @app_commands.command(name="twitch_lisaa", description="➕ Lisää kanava reaaliaikaiseen seurantaan")
     async def twitch_add(self, interaction: discord.Interaction, nimi: str):
-        """Lisää kanavan ja tilaa reaaliaikaisen ilmoituksen."""
         await interaction.response.defer(ephemeral=True)
         if not self.access_token: await self.get_access_token()
 
@@ -108,6 +109,7 @@ class Twitch(commands.Cog): # LUOKAN NIMI KORJATTU
                 {"$set": {"user_id": user_id}}, upsert=True
             )
 
+            # Tilataan Twitchin Eventsub-ilmoitus
             sub_data = {
                 "type": "stream.online",
                 "version": "1",
@@ -119,18 +121,23 @@ class Twitch(commands.Cog): # LUOKAN NIMI KORJATTU
                 }
             }
             await session.post("https://api.twitch.tv/helix/eventsub/subscriptions", headers=headers, json=sub_data)
-            await interaction.followup.send(f"✅ **{nimi}** lisätty seurantaan!")
+            await interaction.followup.send(f"✅ **{nimi}** lisätty seurantaan ja Webhook aktivoitu!")
 
     @app_commands.command(name="twitch_poista", description="➖ Poista kanava seurannasta")
     async def twitch_remove(self, interaction: discord.Interaction, nimi: str):
-        """Poistaa kanavan seurannasta."""
         result = await self.bot.db.twitch_users.delete_one(
             {"guild_id": interaction.guild.id, "twitch_name": nimi.lower()}
         )
         if result.deleted_count > 0:
-            await interaction.response.send_message(f"🗑️ Kanava **{nimi}** poistettu.")
+            await interaction.response.send_message(f"🗑️ Kanava **{nimi}** poistettu tietokannasta.")
         else:
             await interaction.response.send_message(f"❌ Kanavaa ei löytynyt.", ephemeral=True)
 
+    @app_commands.command(name="twitch_tyhjenna", description="🧹 Tyhjennä koko seurantalista")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def twitch_clear(self, interaction: discord.Interaction):
+        await self.bot.db.twitch_users.delete_many({"guild_id": interaction.guild.id})
+        await interaction.response.send_message("🧹 Kaikki tämän palvelimen Twitch-seurannat on poistettu.")
+
 async def setup(bot):
-    await bot.add_cog(Twitch(bot)) # COG-NIMI KORJATTU
+    await bot.add_cog(Twitch(bot))

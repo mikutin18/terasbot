@@ -15,11 +15,15 @@ class Yhteisö(commands.Cog):
 
     @tasks.loop(minutes=60)
     async def automaatio_looppi(self):
+        # Odotetaan, että botti on valmis ennen kuin ajetaan looppia
+        await self.bot.wait_until_ready()
+        
         nyt = datetime.datetime.now()
         tunti = nyt.hour
         viikonpaiva = nyt.weekday()
         
-        async for guild in self.bot.guilds:
+        # KORJATTU: Tavallinen for-looppi (ei async for)
+        for guild in self.bot.guilds:
             config = await self.bot.config_col.find_one({"guild_id": guild.id})
             if not config: continue
 
@@ -30,18 +34,20 @@ class Yhteisö(commands.Cog):
             if not channel: continue
 
             if tunti == 12:
-                kysymykset = ["Kuuluuko ananas pizzaan?", "PC vai Konsoli?", "Paras peli?", "Kissa vai koira?"]
+                kysymykset = ["Kuuluuko ananas pizzaan?", "PC vai Konsoli?", "Kissa vai koira?"]
                 valittu = random.choice(kysymykset)
                 embed = discord.Embed(title="❓ Päivän Kysymys!", description=f"**{valittu}**", color=0x2d55ff)
                 v = await channel.send(embed=embed)
                 await v.add_reaction("✅")
                 await v.add_reaction("❌")
             elif viikonpaiva == 0 and tunti == 9:
-                embed = discord.Embed(title="☕ Maanantai", description="Uusi viikko alkaa! Tsemppiä kaikille! 💪", color=0x5865F2)
+                embed = discord.Embed(title="☕ Maanantai", description="Uusi viikko alkaa! 💪", color=0x5865F2)
                 await channel.send(embed=embed)
             elif viikonpaiva == 4 and tunti == 16:
-                embed = discord.Embed(title="🎉 Perjantai!", description="Viikonloppu häämöttää! Mitä suunnitelmia?", color=0x1DB954)
+                embed = discord.Embed(title="🎉 Perjantai!", description="Viikonloppu häämöttää! 🎮", color=0x1DB954)
                 await channel.send(embed=embed)
+
+    # --- KOMENNOT (Pysyvät samoina) ---
 
     @app_commands.command(name="ehdota", description="💡 Jätä ehdotus palvelimelle")
     async def suggest(self, interaction: discord.Interaction, ehdotus: str):

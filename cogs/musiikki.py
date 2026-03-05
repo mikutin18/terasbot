@@ -5,6 +5,49 @@ import yt_dlp
 import asyncio
 import static_ffmpeg
 
+# --- NAPPPULAPANEELI ---
+class MusicControlView(discord.ui.View):
+    def __init__(self, interaction: discord.Interaction):
+        super().__init__(timeout=None)
+        self.interaction = interaction
+
+    @discord.ui.button(label="⏸️ Tauko", style=discord.ButtonStyle.gray)
+    async def pause_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        vc = interaction.guild.voice_client
+        if vc and vc.is_playing():
+            vc.pause()
+            await interaction.response.send_message("⏸️ Musiikki asetettu tauolle.", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ Musiikki ei ole käynnissä.", ephemeral=True)
+
+    @discord.ui.button(label="▶️ Jatka", style=discord.ButtonStyle.green)
+    async def resume_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        vc = interaction.guild.voice_client
+        if vc and vc.is_paused():
+            vc.resume()
+            await interaction.response.send_message("▶️ Musiikki jatkuu.", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ Musiikki ei ole tauolla.", ephemeral=True)
+
+    @discord.ui.button(label="⏭️ Ohita", style=discord.ButtonStyle.blurple)
+    async def skip_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        vc = interaction.guild.voice_client
+        if vc and (vc.is_playing() or vc.is_paused()):
+            vc.stop()
+            await interaction.response.send_message("⏭️ Kappale ohitettu painikkeella.", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ Mitään ei soiteta.", ephemeral=True)
+
+    @discord.ui.button(label="⏹️ Lopeta", style=discord.ButtonStyle.red)
+    async def stop_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        vc = interaction.guild.voice_client
+        if vc:
+            await vc.disconnect()
+            await interaction.response.send_message("⏹️ Musiikki lopetettu ja botti poistunut.", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ En ole puhekanavalla.", ephemeral=True)
+
+# --- MUSIIKKI COG ---
 class Musiikki(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -24,7 +67,7 @@ class Musiikki(commands.Cog):
             'source_address': '0.0.0.0'
         }
 
-    @app_commands.command(name="soita", description="🎵 Soita musiikkia YouTubesta")
+    @app_commands.command(name="soita", description="🎵 Soita musiikkia ja näytä ohjauspaneeli")
     async def play(self, interaction: discord.Interaction, haku: str):
         await interaction.response.defer()
         
@@ -43,6 +86,7 @@ class Musiikki(commands.Cog):
                     video = info['entries'][0]
                     url = video['url']
                     title = video['title']
+                    thumbnail = video.get('thumbnail')
                 else:
                     return await interaction.followup.send("❌ Kappaletta ei löytynyt.")
             
@@ -52,10 +96,18 @@ class Musiikki(commands.Cog):
                 vc.stop()
                 
             vc.play(source)
-            await interaction.followup.send(f"🎶 Soitetaan nyt: **{title}**")
+
+            # --- LUODAAN TYYLIKÄS EMBED JA PANEELI ---
+            embed = discord.Embed(title="🎶 Nyt soitetaan", description=f"**{title}**", color=0x1DB954)
+            if thumbnail:
+                embed.set_thumbnail(url=thumbnail)
+            embed.set_footer(text=f"Pyytäjä: {interaction.user.display_name}")
+
+            view = MusicControlView(interaction)
+            await interaction.followup.send(embed=embed, view=view)
             
         except Exception as e:
-            await interaction.followup.send(f"❌ Soitto epäonnistui.")
+            await interaction.followup.send(f"❌ Virhe soitossa.")
 
     @app_commands.command(name="ohita", description="⏭️ Ohita nykyinen kappale")
     async def skip(self, interaction: discord.Interaction):

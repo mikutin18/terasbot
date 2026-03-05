@@ -64,4 +64,4 @@ class Musiikki(commands.Cog):
         await interaction.response.send_message(embed=discord.Embed(title="🎶 Jono", description=lista, color=0x2d55ff))
 
 async def setup(bot):
-    await bot.add_cog(Musiikki(bot))
+    await bot.add_cog(Moderointi(bot))

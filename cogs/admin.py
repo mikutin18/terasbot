@@ -7,33 +7,41 @@ class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="ohje", description="📖 Näytä TeräsBotin kaikki 47 komentoa")
+    @app_commands.command(name="ohje", description="📖 Näytä kaikki botin komennot automaattisesti")
     async def help_command(self, interaction: discord.Interaction):
         embed = discord.Embed(
-            title="🤖 TeräsBot — Ohjekirja",
-            description="Kaikki järjestelmät ovat toiminnassa. Tässä on listaus komennoista kategorioittain.",
+            title="🤖 TeräsBot — Älykäs Ohjekirja",
+            description="Tässä on listaus kaikista tällä hetkellä aktiivisista komennoista.",
             color=0x2d55ff
         )
-        
-        # 1. Moderointi
-        embed.add_field(name="🛡️ Moderointi (7)", value="`/vankila` `/wanted` `/tyhjenna` `/jaahy` `/banni` `/unban` `/potki`", inline=False)
-        
-        # 2. Musiikki
-        embed.add_field(name="🎵 Musiikki (8)", value="`/soita` `/pysäytä` `/jono` `/ohita` `/tauko` `/jatka` `/tyhjenna_jono` `/voimakkuus`", inline=False)
-        
-        # 3. Striimit
-        embed.add_field(name="📺 Striimit (8)", value="**Twitch:** `/massatwitch` `/twitch_lisaa` `/twitch_lista` `/twitch_tyhjenna` \n**Kick:** `/kick_lisaa` `/kick_lista` `/kick_poista` `/kick_tyhjenna`", inline=False)
-        
-        # 4. Viihde
-        embed.add_field(name="🎲 Viihde & Fun (11)", value="`/noppa` `/kolikko` `/rakkausmittari` `/lause` `/läpsäise` `/kasipallo` `/kps` `/siteeraa` `/palvelin_info` `/sää` `/uutiset`", inline=False)
-        
-        # 5. Järjestelmä & AI
-        embed.add_field(name="⚙️ Järjestelmä & AI (9)", value="`/force_sync` `/bot_restart` `/tikettipaneeli` `/tunnustus` `/kysely` `/tiivistä` `/kysy` `/bot_info` `/lokit_tila`", inline=False)
-        
-        # 6. Asetukset
-        embed.add_field(name="🛠️ Asetukset (4)", value="`/aseta_kysymyskanava` `/aseta_tervetulokanava` `/aseta_lokikanava` `/aseta_twitchkanava`", inline=False)
 
-        embed.set_footer(text="TeräsBot 2026 • Synkronoituja komentoja: 47")
+        # Haetaan kaikki rekisteröidyt komennot botin puusta
+        all_commands = self.bot.tree.get_commands()
+        
+        # Luodaan sanakirja kategorioille (Cogs)
+        categories = {}
+
+        for cmd in all_commands:
+            # Etsitään mihin moduuliin (Cog) komento kuuluu
+            cog_name = "Muut"
+            for cog in self.bot.cogs.values():
+                if cmd.name in [c.name for c in cog.get_app_commands()]:
+                    cog_name = cog.qualified_name
+                    break
+            
+            if cog_name not in categories:
+                categories[cog_name] = []
+            categories[cog_name].append(f"`/{cmd.name}`")
+
+        # Lisätään kategoriat embediin
+        for cat, cmds in sorted(categories.items()):
+            embed.add_field(
+                name=f"📦 {cat} ({len(cmds)})",
+                value=" ".join(cmds),
+                inline=False
+            )
+
+        embed.set_footer(text=f"Yhteensä {len(all_commands)} komentoa • TeräsBot 2026")
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="force_sync", description="🔄 Pakota komentojen päivitys")
@@ -46,24 +54,25 @@ class Admin(commands.Cog):
     @app_commands.command(name="bot_restart", description="🔌 Käynnistä botti uudelleen")
     @app_commands.checks.has_permissions(administrator=True)
     async def restart(self, interaction: discord.Interaction):
-        await interaction.response.send_message("🔄 Käynnistetään uudelleen...")
+        await interaction.response.send_message("🔄 Käynnistetään uudelleen...", ephemeral=True)
         os._exit(0)
 
+    # Asetuskomentoja (nämä näkyvät nyt automaattisesti Admin-kategoriassa)
     @app_commands.command(name="aseta_kysymyskanava")
     async def set_q(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.send_message(f"✅ Kysymyskanava asetettu: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Asetettu: {kanava.mention}")
 
     @app_commands.command(name="aseta_tervetulokanava")
     async def set_w(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.send_message(f"✅ Tervetulokanava asetettu: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Asetettu: {kanava.mention}")
 
     @app_commands.command(name="aseta_lokikanava")
     async def set_l(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.send_message(f"✅ Lokikanava asetettu: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Asetettu: {kanava.mention}")
 
     @app_commands.command(name="aseta_twitchkanava")
     async def set_t(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.send_message(f"✅ Striimikanava asetettu: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Asetettu: {kanava.mention}")
 
 async def setup(bot):
     if bot.get_cog("Admin"):

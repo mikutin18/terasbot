@@ -98,5 +98,15 @@ class Kick(commands.Cog):
             return await interaction.response.send_message("Lista on tyhjä.")
         await interaction.response.send_message(f"Seurattavat Kick-kanavat: {', '.join(seurattavat)}")
 
+    # MAAGINEN 44. KOMENTO
+    @app_commands.command(name="kick_tyhjenna", description="🗑️ Tyhjennä koko Kick-seurantalista")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def kick_clear(self, interaction: discord.Interaction):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"kick_channels": []}}
+        )
+        await interaction.response.send_message("✅ Kick-seurantalista on nyt tyhjennetty!")
+
 async def setup(bot):
     await bot.add_cog(Kick(bot))

@@ -8,3 +8,5 @@ Pillow
 PyNaCl
 davey
 static-ffmpeg
+feedparser
+aiohttp

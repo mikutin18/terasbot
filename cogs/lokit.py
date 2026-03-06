@@ -11,12 +11,7 @@ class Lokit(commands.Cog):
         if config and "welcome_channel_id" in config:
             channel = self.bot.get_channel(int(config["welcome_channel_id"]))
             if channel:
-                embed = discord.Embed(
-                    title="👋 Tervetuloa!", 
-                    description=f"Tervetuloa palvelimelle, {member.mention}! Mukava saada sinut mukaan.", 
-                    color=0x2ecc71
-                )
-                embed.set_thumbnail(url=member.display_avatar.url)
+                embed = discord.Embed(title="👋 Tervetuloa!", description=f"Moi {member.mention}!", color=0x2ecc71)
                 await channel.send(embed=embed)
 
     @commands.Cog.listener()
@@ -26,10 +21,7 @@ class Lokit(commands.Cog):
         if config and "log_channel_id" in config:
             channel = self.bot.get_channel(int(config["log_channel_id"]))
             if channel:
-                embed = discord.Embed(title="🗑️ Viesti poistettu", color=0xe74c3c)
-                embed.add_field(name="Lähettäjä", value=message.author.mention)
-                embed.add_field(name="Kanava", value=message.channel.mention)
-                embed.add_field(name="Sisältö", value=message.content or "Ei tekstiä", inline=False)
+                embed = discord.Embed(title="🗑️ Viesti poistettu", description=message.content, color=0xe74c3c)
                 await channel.send(embed=embed)
 
 async def setup(bot):

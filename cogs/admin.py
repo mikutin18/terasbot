@@ -1,20 +1,24 @@
-@app_commands.command(name="bot_ohje", description="📖 Näytä listaus kaikista 44 komennosta")
+import discord
+from discord import app_commands
+from discord.ext import commands
+import sys
+import os
+
+class Admin(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+
+    @app_commands.command(name="ohje", description="📖 Näytä TeräsBotin kaikki 44 komentoa")
     async def help_command(self, interaction: discord.Interaction):
         embed = discord.Embed(
             title="🤖 TeräsBot — Täydellinen Ohjekirja",
-            description="Tässä on listaus kaikista aktiivisista komennoista ja niiden toiminnoista.\nTeräsBot 2026 • Kaikki järjestelmät OK",
+            description="Tässä on listaus kaikista komennoista ja niiden toiminnoista.\nTeräsBot 2026 • Kaikki järjestelmät OK",
             color=0x2d55ff
         )
 
         embed.add_field(
             name="🛡️ Moderointi", 
-            value="`/tyhjenna` `/jaahy` `/potki` `/banni` `/unban` `/vankila` `/wanted`", 
-            inline=False
-        )
-        
-        embed.add_field(
-            name="🎵 Musiikki", 
-            value="`/soita` `/pysäytä` `/jono` `/ohita` `/tauko` `/jatka` `/tyhjenna_jono` `/voimakkuus`", 
+            value="`/vankila` `/wanted` `/tyhjenna` `/jaahy` `/banni` `/unban`", 
             inline=False
         )
         
@@ -32,16 +36,42 @@
         
         embed.add_field(
             name="⚙️ Järjestelmä & Hallinta", 
-            value="`/bot_ohje` `/force_sync` `/bot_restart` `/tikettipaneeli` `/tunnustus` `/kysely` `/tiivistä` (AI)", 
+            value="`/force_sync` `/bot_restart` `/tikettipaneeli` `/tunnustus` `/kysely` `/tiivistä` (AI)", 
             inline=False
         )
 
         embed.add_field(
-            name="🛠️ Asetukset (Vain Admin)", 
-            value="`/aseta_kysymyskanava` `/aseta_tervetulokanava` `/aseta_lokikanava` `/aseta_twitchkanava` `/kick_lisaa` `/kick_poista` `/kick_lista`", 
+            name="🎵 Musiikki", 
+            value="`/soita` `/pysäytä` `/jono` `/ohita` `/tauko` `/jatka` `/tyhjenna_jono` `/voimakkuus`", 
             inline=False
         )
 
-        embed.set_footer(text="Kaikki 44 komentoa ovat rekisteröity ja käyttövalmiina!")
+        embed.add_field(
+            name="🛠️ Asetukset (Admin)", 
+            value="`/aseta_kysymyskanava` `/aseta_tervetulokanava` `/aseta_lokikanava` `/aseta_twitchkanava`", 
+            inline=False
+        )
+
+        embed.set_footer(text="Botti on aktiivinen ja kaikki 44 komentoa on rekisteröity!")
         
         await interaction.response.send_message(embed=embed)
+
+    @app_commands.command(name="force_sync", description="🔄 Pakota komentojen päivitys")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def sync_all(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            self.bot.tree.clear_commands(guild=interaction.guild)
+            synced = await self.bot.tree.sync()
+            await interaction.followup.send(f"✅ **LUKEMA:** {len(synced)} komentoa synkronoitu!")
+        except Exception as e:
+            await interaction.followup.send(f"❌ Virhe: {e}")
+
+    @app_commands.command(name="bot_restart", description="🔌 Käynnistä uudelleen")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def reboot(self, interaction: discord.Interaction):
+        await interaction.response.send_message("🔄 Restart...")
+        os.execv(sys.executable, ['python'] + sys.argv)
+
+async def setup(bot):
+    await bot.add_cog(Admin(bot))

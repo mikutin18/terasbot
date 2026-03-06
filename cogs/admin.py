@@ -18,7 +18,7 @@ class Admin(commands.Cog):
 
         embed.add_field(
             name="🛡️ Moderointi", 
-            value="`/vankila` `/wanted` `/tyhjenna` `/jaahy` `/banni` `/unban`", 
+            value="`/vankila` `/wanted` `/tyhjenna` `/jaahy` `/banni` `/unban` `/potki`", 
             inline=False
         )
         
@@ -56,22 +56,30 @@ class Admin(commands.Cog):
         
         await interaction.response.send_message(embed=embed)
 
-    @app_commands.command(name="force_sync", description="🔄 Pakota komentojen päivitys")
+    @app_commands.command(name="force_sync", description="🔄 Pakota komentojen globaali päivitys")
     @app_commands.checks.has_permissions(administrator=True)
     async def sync_all(self, interaction: discord.Interaction):
+        """Puhdistaa ja synkronoi komennot globaalisti."""
         await interaction.response.defer(ephemeral=True)
         try:
-            self.bot.tree.clear_commands(guild=interaction.guild)
+            # Tyhjennetään ensin kaikki olemassa olevat globaalit komennot
+            self.bot.tree.clear_commands(guild=None)
+            
+            # Synkronoidaan kaikki komennot uudelleen
             synced = await self.bot.tree.sync()
-            await interaction.followup.send(f"✅ **LUKEMA:** {len(synced)} komentoa synkronoitu!")
+            
+            await interaction.followup.send(f"✅ **LUKEMA:** {len(synced)} komentoa synkronoitu onnistuneesti!")
+            print(f"Synkronoitu {len(synced)} komentoa.")
         except Exception as e:
-            await interaction.followup.send(f"❌ Virhe: {e}")
+            await interaction.followup.send(f"❌ Virhe synkronoinnissa: {e}")
+            print(f"Synkronointivirhe: {e}")
 
-    @app_commands.command(name="bot_restart", description="🔌 Käynnistä uudelleen")
+    @app_commands.command(name="bot_restart", description="🔌 Käynnistä botti uudelleen (Railway)")
     @app_commands.checks.has_permissions(administrator=True)
     async def reboot(self, interaction: discord.Interaction):
-        await interaction.response.send_message("🔄 Restart...")
-        os.execv(sys.executable, ['python'] + sys.argv)
+        await interaction.response.send_message("🔄 Käynnistetään botti uudelleen...", ephemeral=True)
+        # Tämä sulkee prosessin, jolloin Railway käynnistää sen automaattisesti uudelleen
+        os._exit(0)
 
 async def setup(bot):
     await bot.add_cog(Admin(bot))

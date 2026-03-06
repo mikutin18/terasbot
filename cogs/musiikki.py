@@ -6,40 +6,37 @@ class Musiikki(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="soita", description="🎵 Toista musiikkia hakusanalla tai linkillä")
+    @app_commands.command(name="soita", description="🎵 Toista musiikkia")
     async def play(self, interaction: discord.Interaction, haku: str):
-        await interaction.response.send_message(f"🔍 Etsitään ja soitetaan: **{haku}**")
+        await interaction.response.send_message(f"🎵 Soitetaan: **{haku}**")
 
-    @app_commands.command(name="pysäytä", description="🛑 Lopeta musiikki ja poistu kanavalta")
+    @app_commands.command(name="pysäytä", description="🛑 Lopeta musiikki")
     async def stop(self, interaction: discord.Interaction):
-        await interaction.response.send_message("🛑 Musiikki pysäytetty ja botti poistunut kanavalta.")
+        await interaction.response.send_message("🛑 Lopetettu.")
 
-    @app_commands.command(name="jono", description="📜 Näytä nykyinen musiikkijono")
+    @app_commands.command(name="jono", description="📜 Näytä jono")
     async def queue(self, interaction: discord.Interaction):
-        await interaction.response.send_message("📜 Musiikkijono on tyhjä.")
+        await interaction.response.send_message("📜 Jono on tyhjä.")
 
-    @app_commands.command(name="ohita", description="⏭️ Ohita nykyinen kappale")
+    @app_commands.command(name="ohita", description="⏭️ Ohita kappale")
     async def skip(self, interaction: discord.Interaction):
-        await interaction.response.send_message("⏭️ Kappale ohitettu.")
+        await interaction.response.send_message("⏭️ Ohitettu.")
 
-    @app_commands.command(name="tauko", description="⏸️ Laita musiikki tauolle")
+    @app_commands.command(name="tauko", description="⏸️ Tauota")
     async def pause(self, interaction: discord.Interaction):
-        await interaction.response.send_message("⏸️ Musiikki asetettu tauolle.")
+        await interaction.response.send_message("⏸️ Tauolla.")
 
-    @app_commands.command(name="jatka", description="▶️ Jatka musiikin toistoa")
+    @app_commands.command(name="jatka", description="▶️ Jatka")
     async def resume(self, interaction: discord.Interaction):
-        await interaction.response.send_message("▶️ Musiikki jatkuu!")
+        await interaction.response.send_message("▶️ Jatkuu.")
 
-    @app_commands.command(name="tyhjenna_jono", description="🗑️ Tyhjennä koko musiikkijono")
-    async def clear_queue(self, interaction: discord.Interaction):
-        await interaction.response.send_message("🗑️ Jono tyhjennetty.")
+    @app_commands.command(name="tyhjenna_jono", description="🗑️ Tyhjennä jono")
+    async def clear(self, interaction: discord.Interaction):
+        await interaction.response.send_message("🗑️ Tyhjennetty.")
 
-    @app_commands.command(name="voimakkuus", description="🔊 Säädä äänenvoimakkuutta (0-100)")
-    async def volume(self, interaction: discord.Interaction, taso: int):
-        if 0 <= taso <= 100:
-            await interaction.response.send_message(f"🔊 Äänenvoimakkuus: **{taso}%**")
-        else:
-            await interaction.response.send_message("❌ Anna luku väliltä 0-100.", ephemeral=True)
+    @app_commands.command(name="voimakkuus", description="🔊 Säädä ääntä")
+    async def vol(self, interaction: discord.Interaction, taso: int):
+        await interaction.response.send_message(f"🔊 Volyymi: {taso}%")
 
 async def setup(bot):
     await bot.add_cog(Musiikki(bot))

@@ -3,22 +3,24 @@ from discord.ext import commands, tasks
 from discord import app_commands
 import aiohttp
 import os
-import json
 from datetime import datetime
 
 class Kick(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.session = aiohttp.ClientSession()
-        self.seurattavat = [] # Tähän ladataan seurattavat tietokannasta
-        self.live_tilat = {} # Seurataan kuka on jo livenä, jotta ei spämmätä
+        self.live_tilat = {}
         self.tarkista_kick.start()
 
     def cog_unload(self):
         self.tarkista_kick.cancel()
 
+    async def hae_seurattavat(self, guild_id):
+        # Haetaan seurattavat kyseiselle palvelimelle tietokannasta
+        doc = await self.bot.config_col.find_one({"guild_id": guild_id})
+        return doc.get("kick_channels", []) if doc else []
+
     async def hae_kick_tiedot(self, kayttaja):
-        # Kick käyttää sisäistä API-osoitettaan
         url = f"https://kick.com/api/v1/channels/{kayttaja.lower()}"
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
@@ -28,40 +30,35 @@ class Kick(commands.Cog):
                 if resp.status == 200:
                     return await resp.json()
                 return None
-        except Exception as e:
-            print(f"Virhe Kick-haussa: {e}")
+        except Exception:
             return None
 
-    @tasks.loop(minutes=1) # Tarkistetaan minuutin välein (optimitu nopeus Kickille)
+    @tasks.loop(minutes=1)
     async def tarkista_kick(self):
-        # Haetaan seurattavat listat (voit yhdistää tämän MongoDB-tietokantaasi)
-        # Esimerkkinä käytetään nyt sisäistä listaa
-        for kayttaja in self.seurattavat:
-            tiedot = await self.hae_kick_tiedot(kayttaja)
-            if not tiedot:
-                continue
+        # Käydään läpi kaikki palvelimet, joilla on asetukset
+        async for guild_config in self.bot.config_col.find({"kick_channels": {"$exists": True}}):
+            guild_id = guild_config["guild_id"]
+            for kayttaja in guild_config.get("kick_channels", []):
+                tiedot = await self.hae_kick_tiedot(kayttaja)
+                if not tiedot: continue
 
-            on_livenä = tiedot.get("livestream") is not None
-            
-            # Jos striimi alkoi juuri
-            if on_livenä and not self.live_tilat.get(kayttaja, False):
-                self.live_tilat[kayttaja] = True
-                await self.laheta_ilmoitus(tiedot)
-            
-            # Jos striimi loppui
-            elif not on_livenä and self.live_tilat.get(kayttaja, False):
-                self.live_tilat[kayttaja] = False
+                on_livenä = tiedot.get("livestream") is not None
+                tila_avain = f"{guild_id}_{kayttaja}"
+                
+                if on_livenä and not self.live_tilat.get(tila_avain, False):
+                    self.live_tilat[tila_avain] = True
+                    await self.laheta_ilmoitus(tiedot, guild_id)
+                elif not on_livenä and self.live_tilat.get(tila_avain, False):
+                    self.live_tilat[tila_avain] = False
 
-    async def laheta_ilmoitus(self, tiedot):
+    async def laheta_ilmoitus(self, tiedot, guild_id):
         kayttaja = tiedot['user']['username']
         otsikko = tiedot['livestream']['session_title']
         peli = tiedot['recent_categories'][0]['name'] if tiedot['recent_categories'] else "Ei kategoriaa"
         kuva = tiedot['livestream']['thumbnail']['url']
 
-        # Haetaan ilmoituskanava admin-asetuksista
-        config = await self.bot.config_col.find_one({"guild_id": {"$exists": True}})
-        if not config or "twitch_channel_id" not in config: # Käytetään samaa kanavaa kuin Twitchille
-            return
+        config = await self.bot.config_col.find_one({"guild_id": guild_id})
+        if not config or "twitch_channel_id" not in config: return
 
         kanava = self.bot.get_channel(int(config["twitch_channel_id"]))
         if kanava:
@@ -77,17 +74,29 @@ class Kick(commands.Cog):
 
     @app_commands.command(name="kick_lisaa", description="💚 Lisää Kick-käyttäjä seurantaan")
     async def kick_add(self, interaction: discord.Interaction, nimi: str):
-        if nimi.lower() not in self.seurattavat:
-            self.seurattavat.append(nimi.lower())
-            await interaction.response.send_message(f"✅ **{nimi}** lisätty Kick-seurantaan!")
-        else:
-            await interaction.response.send_message(f"❌ {nimi} on jo listalla.")
+        nimi = nimi.lower()
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$addToSet": {"kick_channels": nimi}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ **{nimi}** lisätty Kick-seurantaan!")
+
+    @app_commands.command(name="kick_poista", description="🗑️ Poista Kick-käyttäjä seurannasta")
+    async def kick_remove(self, interaction: discord.Interaction, nimi: str):
+        nimi = nimi.lower()
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$pull": {"kick_channels": nimi}}
+        )
+        await interaction.response.send_message(f"🗑️ **{nimi}** poistettu seurannasta.")
 
     @app_commands.command(name="kick_lista", description="📜 Näytä kaikki seurattavat Kick-käyttäjät")
     async def kick_list(self, interaction: discord.Interaction):
-        if not self.seurattavat:
+        seurattavat = await self.hae_seurattavat(interaction.guild.id)
+        if not seurattavat:
             return await interaction.response.send_message("Lista on tyhjä.")
-        await interaction.response.send_message(f"Seurattavat Kick-kanavat: {', '.join(self.seurattavat)}")
+        await interaction.response.send_message(f"Seurattavat Kick-kanavat: {', '.join(seurattavat)}")
 
 async def setup(bot):
     await bot.add_cog(Kick(bot))

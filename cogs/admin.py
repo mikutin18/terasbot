@@ -12,32 +12,32 @@ class Admin(commands.Cog):
     async def help_command(self, interaction: discord.Interaction):
         embed = discord.Embed(title="🦾 TeräsBot - Hallinta", color=0x2d55ff)
         embed.add_field(name="⚙️ Asetukset", value="`/aseta_kysymyskanava`, `/aseta_tervetulokanava`, `/aseta_lokikanava`, `/aseta_twitchkanava`", inline=False)
-        embed.add_field(name="🛠️ Huolto", value="`/synkkaa`, `/restart`", inline=False)
+        embed.add_field(name="🛠️ Huolto", value="`/synkkaa`, `/restart`")
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="aseta_kysymyskanava", description="❓ Kanava päivän kysymyksille")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_q(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"question_channel_id": str(kanava.id)}}, upsert=True)
-        await interaction.response.send_message(f"✅ Kysymyskanava: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Kysymyskanava asetettu: {kanava.mention}")
 
     @app_commands.command(name="aseta_tervetulokanava", description="👋 Kanava tervetuloviesteille")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_w(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"welcome_channel_id": str(kanava.id)}}, upsert=True)
-        await interaction.response.send_message(f"✅ Tervetulokanava: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Tervetulokanava asetettu: {kanava.mention}")
 
     @app_commands.command(name="aseta_lokikanava", description="📝 Kanava palvelimen lokeille")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_l(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"log_channel_id": str(kanava.id)}}, upsert=True)
-        await interaction.response.send_message(f"✅ Lokikanava: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Lokikanava asetettu: {kanava.mention}")
 
     @app_commands.command(name="aseta_twitchkanava", description="📺 Kanava striimi-ilmoituksille")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_t(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"twitch_channel_id": str(kanava.id)}}, upsert=True)
-        await interaction.response.send_message(f"✅ Twitch-kanava: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Twitch-kanava asetettu: {kanava.mention}")
 
     @app_commands.command(name="synkkaa", description="🔄 Päivitä komennot")
     @app_commands.checks.has_permissions(administrator=True)

@@ -11,12 +11,12 @@ class Twitch(commands.Cog):
         self.bot = bot
         self.client_id = os.getenv("TWITCH_ID")
         self.client_secret = os.getenv("TWITCH_SECRET")
-        self.webhook_secret = "terasbot_secret_123"
+        self.webhook_secret = "terasbot_secret_123" # Vähintään 10 merkkiä
         self.app_url = os.getenv("APP_URL")
         self.access_token = None
         self.session = aiohttp.ClientSession()
         
-        # Käynnistetään webhook-palvelin
+        # Käynnistetään webhook-palvelin taustalle
         self.bot.loop.create_task(self.start_webhook_server())
 
     async def get_access_token(self):
@@ -30,19 +30,20 @@ class Twitch(commands.Cog):
         app.router.add_post('/twitch/webhook', self.twitch_webhook_handler)
         runner = web.AppRunner(app)
         await runner.setup()
-        # Portti 8080 on yleensä oletus Railwayssa
-        site = web.TCPSite(runner, '0.0.0.0', int(os.getenv("PORT", 8080)))
+        # Railway PORT tai oletus 8080
+        port = int(os.getenv("PORT", 8080))
+        site = web.TCPSite(runner, '0.0.0.0', port)
         await site.start()
         print(f"✅ Webhook-palvelin livenä: {self.app_url}/twitch/webhook")
 
     async def twitch_webhook_handler(self, request):
-        data = await request.json()
-        
         # Twitchin varmistus (Challenge)
         if request.headers.get("Twitch-Eventsub-Message-Type") == "webhook_callback_verification":
+            data = await request.json()
             return web.Response(text=data['challenge'])
 
-        # Striimi alkaa
+        # Jos viesti on ilmoitus striimin alkamisesta
+        data = await request.json()
         if data.get('subscription', {}).get('type') == 'stream.online':
             name = data['event']['broadcaster_user_name']
             await self.send_live_notification(name)
@@ -50,7 +51,7 @@ class Twitch(commands.Cog):
         return web.Response(status=200)
 
     async def send_live_notification(self, name):
-        # Etsitään kaikki killat, jotka seuraavat tätä henkilöä
+        # Haetaan kaikki killat, jotka seuraavat tätä striimaajaa
         cursor = self.bot.config_col.find({"twitch_channels": name.lower()})
         async for config in cursor:
             channel_id = config.get("twitch_channel_id")
@@ -63,6 +64,7 @@ class Twitch(commands.Cog):
                     url=f"https://twitch.tv/{name}",
                     color=0x9146FF
                 )
+                # Lisätään automaattinen esikatselukuva
                 embed.set_image(url=f"https://static-cdn.jtvnw.net/previews-ttv/live_user_{name.lower()}-1280x720.jpg")
                 await channel.send(content=f"@everyone {name} aloitti striimin!", embed=embed)
 
@@ -74,14 +76,19 @@ class Twitch(commands.Cog):
         if not self.access_token:
             await self.get_access_token()
 
-        headers = {"Client-ID": self.client_id, "Authorization": f"Bearer {self.access_token}"}
+        headers = {
+            "Client-ID": self.client_id, 
+            "Authorization": f"Bearer {self.access_token}"
+        }
+        
+        # 1. Haetaan Twitch-käyttäjän ID
         async with self.session.get(f"https://api.twitch.tv/helix/users?login={nimi}", headers=headers) as resp:
             user_data = await resp.json()
             if not user_data.get('data'):
-                return await interaction.followup.send("❌ Käyttäjää ei löytynyt.")
+                return await interaction.followup.send(f"❌ Käyttäjää **{nimi}** ei löytynyt.")
             user_id = user_data['data'][0]['id']
 
-        # Tilataan EventSub
+        # 2. Tehdään EventSub-tilaus
         sub_data = {
             "type": "stream.online",
             "version": "1",
@@ -101,9 +108,12 @@ class Twitch(commands.Cog):
                     {"$addToSet": {"twitch_channels": nimi}},
                     upsert=True
                 )
-                await interaction.followup.send(f"✅ **{nimi}** lisätty seurantaan!")
+                await interaction.followup.send(f"✅ **{nimi}** lisätty viiveettömään seurantaan!")
             else:
-                await interaction.followup.send(f"❌ Virhe Twitch-yhteydessä.")
+                # TARKKA VIRHEILMOITUS JOS EPÄONNISTUU
+                error_body = await resp.text()
+                print(f"Twitch API virhe: {error_body}")
+                await interaction.followup.send(f"❌ Twitch-yhteysvirhe: `{resp.status}`. Tarkista APP_URL.")
 
     @app_commands.command(name="twitch_lista", description="📜 Näytä kaikki seurattavat Twitch-kanavat")
     async def twitch_list(self, interaction: discord.Interaction):
@@ -111,9 +121,9 @@ class Twitch(commands.Cog):
         kanavat = config.get("twitch_channels", []) if config else []
         
         if not kanavat:
-            return await interaction.response.send_message("Ei seurattavia kanavia.")
+            return await interaction.response.send_message("Ei seurattavia kanavia tässä palvelimessa.")
         
-        await interaction.response.send_message(f"Seurattavat Twitch-kanavat: {', '.join(kanavat)}")
+        await interaction.response.send_message(f"Seurattavat Twitch-kanavat: **{', '.join(kanavat)}**")
 
     @app_commands.command(name="twitch_tyhjenna", description="🗑️ Tyhjennä koko Twitch-lista")
     @app_commands.checks.has_permissions(administrator=True)

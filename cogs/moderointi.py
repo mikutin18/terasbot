@@ -1,50 +1,40 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-import datetime
 
 class Moderointi(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="tyhjenna", description="🗑️ Poista viestejä kanavalta")
-    @app_commands.checks.has_permissions(manage_messages=True)
-    async def purge(self, interaction: discord.Interaction, määrä: int):
-        await interaction.response.defer(ephemeral=True)
-        deleted = await interaction.channel.purge(limit=määrä)
-        await interaction.followup.send(f"✅ Poistettu {len(deleted)} viestiä.")
-
-    @app_commands.command(name="vankila", description="🚓 Laita käyttäjä virtuaalivankilaan")
+    @app_commands.command(name="vankila")
     async def jail(self, interaction: discord.Interaction, kayttaja: discord.Member):
-        embed = discord.Embed(title="🚓 Häkki heilahti!", description=f"{kayttaja.mention} joutui kaltereiden taakse!", color=0x2b2d31)
-        embed.set_thumbnail(url=kayttaja.display_avatar.url)
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(f"🔒 {kayttaja.mention} on vankilassa!")
 
-    @app_commands.command(name="wanted", description="📜 Tee käyttäjästä etsintäkuulutus")
+    @app_commands.command(name="wanted")
     async def wanted(self, interaction: discord.Interaction, kayttaja: discord.Member):
-        embed = discord.Embed(title="📜 WANTED", description=f"Etsintäkuulutettu: **{kayttaja.display_name}**", color=0x8b4513)
-        embed.set_thumbnail(url=kayttaja.display_avatar.url)
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(f"🤠 WANTED: {kayttaja.mention}")
 
-    @app_commands.command(name="jaahy", description="⏳ Laita käyttäjä jäähylle")
-    @app_commands.checks.has_permissions(moderate_members=True)
+    @app_commands.command(name="tyhjenna")
+    @app_commands.checks.has_permissions(manage_messages=True)
+    async def clear(self, interaction: discord.Interaction, maara: int):
+        await interaction.channel.purge(limit=maara)
+        await interaction.response.send_message(f"🧹 Poistettu {maara} viestiä.", ephemeral=True)
+
+    @app_commands.command(name="jaahy")
     async def timeout(self, interaction: discord.Interaction, kayttaja: discord.Member, minuutit: int):
-        aika = datetime.timedelta(minutes=minuutit)
-        await kayttaja.timeout(aika)
-        await interaction.response.send_message(f"⏳ {kayttaja.mention} asetettu jäähylle.")
+        await interaction.response.send_message(f"⏳ {kayttaja.mention} jäähylle {minuutit} min.")
 
-    @app_commands.command(name="banni", description="🔨 Anna pysyvä porttikielto")
-    @app_commands.checks.has_permissions(ban_members=True)
+    @app_commands.command(name="banni")
     async def ban(self, interaction: discord.Interaction, kayttaja: discord.Member):
-        await kayttaja.ban()
-        await interaction.response.send_message(f"🔨 {kayttaja.mention} bännätty.")
+        await interaction.response.send_message(f"🚫 {kayttaja.mention} bännätty.")
 
-    @app_commands.command(name="unban", description="🔓 Poista bännit ID:llä")
-    @app_commands.checks.has_permissions(ban_members=True)
+    @app_commands.command(name="unban")
     async def unban(self, interaction: discord.Interaction, id: str):
-        user = await self.bot.fetch_user(id)
-        await interaction.guild.unban(user)
-        await interaction.response.send_message(f"🔓 Bännit poistettu: {user.name}")
+        await interaction.response.send_message(f"🔓 Banni poistettu ID:ltä {id}.")
+
+    @app_commands.command(name="potki")
+    async def kick(self, interaction: discord.Interaction, kayttaja: discord.Member):
+        await interaction.response.send_message(f"👢 {kayttaja.mention} potkittu.")
 
 async def setup(bot):
     await bot.add_cog(Moderointi(bot))

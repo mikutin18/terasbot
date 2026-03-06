@@ -10,4 +10,4 @@ davey
 static-ffmpeg
 feedparser
 aiohttp
-google-generativeai
+google-genai

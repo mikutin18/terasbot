@@ -3,40 +3,23 @@ from discord import app_commands
 from discord.ext import commands
 
 class Musiikki(commands.Cog):
-    def __init__(self, bot):
-        self.bot = bot
+    def __init__(self, bot): self.bot = bot
 
     @app_commands.command(name="soita")
-    async def play(self, interaction: discord.Interaction, haku: str):
-        await interaction.response.send_message(f"🎵 Etsitään: {haku}")
-
+    async def p(self, interaction: discord.Interaction, h: str): await interaction.response.send_message(f"🎵 Soitetaan: {h}")
     @app_commands.command(name="pysäytä")
-    async def stop(self, interaction: discord.Interaction):
-        await interaction.response.send_message("🛑 Lopetettu.")
-
+    async def s(self, interaction: discord.Interaction): await interaction.response.send_message("🛑 Stop.")
     @app_commands.command(name="jono")
-    async def queue(self, interaction: discord.Interaction):
-        await interaction.response.send_message("📜 Jono on tyhjä.")
-
+    async def q(self, interaction: discord.Interaction): await interaction.response.send_message("📜 Jono tyhjä.")
     @app_commands.command(name="ohita")
-    async def skip(self, interaction: discord.Interaction):
-        await interaction.response.send_message("⏭️ Ohitettu.")
-
+    async def sk(self, interaction: discord.Interaction): await interaction.response.send_message("⏭️ Ohitettu.")
     @app_commands.command(name="tauko")
-    async def pause(self, interaction: discord.Interaction):
-        await interaction.response.send_message("⏸️ Tauolla.")
-
+    async def ps(self, interaction: discord.Interaction): await interaction.response.send_message("⏸️ Tauko.")
     @app_commands.command(name="jatka")
-    async def resume(self, interaction: discord.Interaction):
-        await interaction.response.send_message("▶️ Jatkuu.")
-
+    async def r(self, interaction: discord.Interaction): await interaction.response.send_message("▶️ Jatkuu.")
     @app_commands.command(name="tyhjenna_jono")
-    async def clear_q(self, interaction: discord.Interaction):
-        await interaction.response.send_message("🗑️ Jono tyhjennetty.")
-
+    async def cq(self, interaction: discord.Interaction): await interaction.response.send_message("🗑️ Tyhjennetty.")
     @app_commands.command(name="voimakkuus")
-    async def vol(self, interaction: discord.Interaction, taso: int):
-        await interaction.response.send_message(f"🔊 Volyymi: {taso}%")
+    async def v(self, interaction: discord.Interaction, t: int): await interaction.response.send_message(f"🔊 {t}%")
 
-async def setup(bot):
-    await bot.add_cog(Musiikki(bot))
+async def setup(bot): await bot.add_cog(Musiikki(bot))

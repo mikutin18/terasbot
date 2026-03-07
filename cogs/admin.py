@@ -7,7 +7,7 @@ class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         # KORVAA TÄMÄ OMALLA DISCORD-ID:LLÄSI
-        self.owner_id = 1467498145041744165 
+        self.owner_id = 398595888953557002
 
     @app_commands.command(name="ohje", description="📖 Näytä kaikki botin komennot")
     async def help_command(self, interaction: discord.Interaction):
@@ -107,3 +107,4 @@ async def setup(bot):
     if bot.get_cog("Admin"):
         await bot.remove_cog("Admin")
     await bot.add_cog(Admin(bot))
+

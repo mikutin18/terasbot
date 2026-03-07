@@ -8,27 +8,29 @@ class AI(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+        self.chat_sessions = {}
 
-    @app_commands.command(name="kysy", description="💬 Kysy tekoälyltä mitä tahansa")
+    @app_commands.command(name="kysy", description="💬 Kysy AI:lta (Muisti)")
     async def ask(self, interaction: discord.Interaction, kysymys: str):
         await interaction.response.defer()
-        res = self.client.models.generate_content(model="gemini-2.0-flash", contents=kysymys)
-        
-        view = discord.ui.View()
-        btn = discord.ui.Button(label="Kerro lisää", style=discord.ButtonStyle.primary)
-        async def callback(i):
-            await i.response.send_message("💡 Syvennetään vastausta...", ephemeral=True)
-        btn.callback = callback
-        view.add_item(btn)
+        u_id = interaction.user.id
+        if u_id not in self.chat_sessions: self.chat_sessions[u_id] = []
+        self.chat_sessions[u_id].append(f"Käyttäjä: {kysymys}")
+        context = "\n".join(self.chat_sessions[u_id][-6:])
+        res = self.client.models.generate_content(model="gemini-2.0-flash", contents=f"Olet TeräsBot. Historia:\n{context}\nTeräsBot:")
+        self.chat_sessions[u_id].append(f"TeräsBot: {res.text}")
+        await interaction.followup.send(embed=discord.Embed(title="🤖 AI", description=res.text, color=0x00ffcc))
 
-        await interaction.followup.send(f"🤖 **Vastaus:**\n{res.text}", view=view)
-
-    @app_commands.command(name="tiivistä", description="🤖 Tiivistä keskustelu")
-    async def summarize(self, interaction: discord.Interaction):
+    @app_commands.command(name="tiivistä")
+    async def summary(self, interaction: discord.Interaction):
         await interaction.response.defer()
-        messages = [f"{m.author.name}: {m.content}" async for m in interaction.channel.history(limit=20) if not m.author.bot]
-        res = self.client.models.generate_content(model="gemini-2.0-flash", contents=f"Tiivistä:\n{messages}")
-        await interaction.followup.send(f"🤖 **Tiivistelmä:**\n{res.text}")
+        msgs = [f"{m.author.name}: {m.content}" async for m in interaction.channel.history(limit=25) if not m.author.bot]
+        res = self.client.models.generate_content(model="gemini-2.0-flash", contents=f"Tiivistä keskustelu:\n{msgs}")
+        await interaction.followup.send(embed=discord.Embed(title="📝 Tiivistelmä", description=res.text, color=0x3498db))
 
-async def setup(bot):
-    await bot.add_cog(AI(bot))
+    @app_commands.command(name="nollaa_ai")
+    async def reset(self, interaction: discord.Interaction):
+        self.chat_sessions.pop(interaction.user.id, None)
+        await interaction.response.send_message("🧹 Muisti tyhjennetty!", ephemeral=True)
+
+async def setup(bot): await bot.add_cog(AI(bot))

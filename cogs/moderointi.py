@@ -1,4 +1,3 @@
-
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -10,8 +9,11 @@ class Moderointi(commands.Cog):
 
     # --- VIESTIEN POISTO ---
     @app_commands.command(name="tyhjenna", description="🧹 Poista tietty määrä viestejä")
-    @app_commands.checks.has_permissions(manage_messages=True)
     async def clear(self, interaction: discord.Interaction, maara: int):
+        # Tarkistus sisällä: Vaatii viestien hallintaoikeuden
+        if not interaction.user.guild_permissions.manage_messages:
+            return await interaction.response.send_message("❌ Sinulla ei ole oikeutta poistaa viestejä.", ephemeral=True)
+
         if maara < 1 or maara > 100:
             return await interaction.response.send_message("❌ Voit poistaa 1-100 viestiä kerrallaan.", ephemeral=True)
         
@@ -19,10 +21,12 @@ class Moderointi(commands.Cog):
         deleted = await interaction.channel.purge(limit=maara)
         await interaction.followup.send(f"✅ Poistettu {len(deleted)} viestiä.", ephemeral=True)
 
-    # --- BANNI JA POTKUT (OIKEASTI TOIMIVAT) ---
+    # --- BANNI JA POTKUT ---
     @app_commands.command(name="banni", description="🚫 Anna porttikielto jäsenelle")
-    @app_commands.checks.has_permissions(ban_members=True)
     async def ban(self, interaction: discord.Interaction, jasen: discord.Member, syy: str = "Ei syytä"):
+        if not interaction.user.guild_permissions.ban_members:
+            return await interaction.response.send_message("❌ Sinulla ei ole oikeutta bännätä jäseniä.", ephemeral=True)
+
         if jasen.top_role >= interaction.user.top_role:
             return await interaction.response.send_message("❌ Et voi bännätä henkilöä, jolla on sama tai korkeampi rooli!", ephemeral=True)
         
@@ -34,8 +38,10 @@ class Moderointi(commands.Cog):
         await interaction.response.send_message(embed=embed)
 
     @app_commands.command(name="potki", description="👢 Potki jäsen palvelimelta")
-    @app_commands.checks.has_permissions(kick_members=True)
     async def kick(self, interaction: discord.Interaction, jasen: discord.Member, syy: str = "Ei syytä"):
+        if not interaction.user.guild_permissions.kick_members:
+            return await interaction.response.send_message("❌ Sinulla ei ole oikeutta potkia jäseniä.", ephemeral=True)
+
         if jasen.top_role >= interaction.user.top_role:
             return await interaction.response.send_message("❌ Et voi potkia tätä henkilöä!", ephemeral=True)
         
@@ -44,16 +50,18 @@ class Moderointi(commands.Cog):
 
     # --- JÄÄHY (TIMEOUT) ---
     @app_commands.command(name="jaahy", description="⏳ Laita jäsen jäähylle (timeout)")
-    @app_commands.checks.has_permissions(moderate_members=True)
     async def timeout(self, interaction: discord.Interaction, jasen: discord.Member, minuutit: int, syy: str = "Ei syytä"):
+        if not interaction.user.guild_permissions.moderate_members:
+            return await interaction.response.send_message("❌ Sinulla ei ole oikeutta antaa jäähyjä.", ephemeral=True)
+
         if jasen.top_role >= interaction.user.top_role:
-            return await interaction.response.send_message("❌ Et voi antaa jäähryä tälle henkilölle!", ephemeral=True)
+            return await interaction.response.send_message("❌ Et voi antaa jäähyä tälle henkilölle!", ephemeral=True)
         
         aika = datetime.timedelta(minutes=minuutit)
         await jasen.timeout(aika, reason=syy)
         await interaction.response.send_message(f"⏳ {jasen.mention} on asetettu jäähylle {minuutit} minuutiksi. Syy: {syy}")
 
-    # --- VIIHDE/ROOLIPELI-MODEROINTI (Pidetään nämä hauskuutena) ---
+    # --- VIIHDE-MODEROINTI (Nämä näkyvät ja toimivat kaikille) ---
     @app_commands.command(name="vankila", description="🔒 Laita joku leikkivankilaan")
     async def jail(self, interaction: discord.Interaction, kohde: discord.Member):
         await interaction.response.send_message(f"🔒 **{interaction.user.display_name}** heitti jäsenen {kohde.mention} vankilaan! ⛓️")

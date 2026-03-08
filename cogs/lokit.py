@@ -10,7 +10,8 @@ class Lokit(commands.Cog):
     async def get_log_channel(self, guild):
         conf = await self.bot.config_col.find_one({"guild_id": guild.id})
         ch_id = conf.get("log_channel") if conf else None
-        return self.bot.get_channel(int(ch_id)) if ch_id else None
+        if not ch_id: return None
+        return self.bot.get_channel(int(ch_id))
 
     # --- KUUNTELIJAT ---
 
@@ -31,8 +32,9 @@ class Lokit(commands.Cog):
         ch = await self.get_log_channel(ennen.guild)
         if ch:
             embed = discord.Embed(title="📝 Viestiä muokattu", color=0xf1c40f)
-            embed.add_field(name="Lähettäjä", value(ennen.author.mention), inline=True)
-            embed.add_field(name="Kanava", value(ennen.channel.mention), inline=True)
+            # KORJATTU: value(...) -> value=...
+            embed.add_field(name="Lähettäjä", value=ennen.author.mention, inline=True)
+            embed.add_field(name="Kanava", value=ennen.channel.mention, inline=True)
             embed.add_field(name="Ennen", value=ennen.content[:1024] or "Tyhjä", inline=False)
             embed.add_field(name="Jälkeen", value=jälkeen.content[:1024] or "Tyhjä", inline=False)
             await ch.send(embed=embed)

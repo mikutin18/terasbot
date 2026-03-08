@@ -7,7 +7,7 @@ class Info(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.start_time = time.time()
-        # Sinun User ID:si (Päivitetty kuvakaappauksestasi)
+        # Sinun User ID:si
         self.owner_id = 398595888953557002 
 
     @app_commands.command(name="ohje", description="📜 Listaus kaikista komennoista")
@@ -27,7 +27,8 @@ class Info(commands.Cog):
             embed.set_thumbnail(url=self.bot.user.avatar.url)
         
         # --- PERUSKATEGORIAT (Näkyvät aina kaikille) ---
-        embed.add_field(name="🧠 Tekoäly & Viihde", value="`/vitsi`, `/sää`, `/noppa`, `/testi_kysymys`", inline=False)
+        # Poistettu /testi_kysymys tästä listasta
+        embed.add_field(name="🧠 Tekoäly & Viihde", value="`/vitsi`, `/sää`, `/noppa`", inline=False)
         embed.add_field(name="🎵 Musiikki", value="`/soita`, `/pysäytä`, `/liity`", inline=False)
         embed.add_field(name="📺 Striimit", value="`/twitch lisaa`, `/kick lisaa`, `/striimi_kanava`", inline=False)
         embed.add_field(name="🛡️ Moderointi", value="`/tyhjenna`, `/banni`, `/jaahy`, `/aseta_lokikanava`", inline=False)
@@ -41,12 +42,9 @@ class Info(commands.Cog):
                 inline=False
             )
             embed.set_footer(text="💡 Kehittäjänäkymä aktivoitu. Viesti on salainen (ephemeral).")
-            # Lähetetään vain sinulle näkyvänä (salainen)
             await interaction.response.send_message(embed=embed, ephemeral=True)
         else:
-            # TÄMÄ ON SE JULKINEN VERSIO JONKA VOIT KIINNITTÄÄ
             embed.set_footer(text="Vinkki: Kirjoita / ja komennon nimi nähdäksesi tarkemmat ohjeet.")
-            # Lähetetään julkisena viestinä, jonka voi kiinnittää (pin)
             await interaction.response.send_message(embed=embed, ephemeral=False)
 
     @app_commands.command(name="ping", description="🏓 Tarkista botin viive")
@@ -60,7 +58,6 @@ class Info(commands.Cog):
         
         embed = discord.Embed(title="🤖 TeräsBot v3.0", color=0x2d55ff)
         
-        # Lisätään logo myös tähän
         if self.bot.user.avatar:
             embed.set_thumbnail(url=self.bot.user.avatar.url)
             

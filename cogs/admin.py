@@ -6,20 +6,22 @@ import os
 class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # MUISTA PÄIVITTÄÄ TÄMÄ OMAAN ID:HENI
-        self.owner_id = 1467498145041744165 
+        # Käytetään samaa ID:tä kuin ohjeessa
+        self.owner_id = 398595888953557002
 
     # --- JÄRJESTELMÄTYÖKALUT ---
 
     @app_commands.command(name="force_sync", description="🔄 Pakota kaikkien Slash-komentojen päivitys Discordiin")
-    @app_commands.checks.has_permissions(administrator=True)
     async def sync(self, interaction: discord.Interaction):
+        # Tarkistetaan onko käyttäjä admin
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("❌ Tämä vaatii järjestelmänvalvojan oikeudet.", ephemeral=True)
+            
         await interaction.response.defer(ephemeral=True)
         synced = await self.bot.tree.sync()
         await interaction.followup.send(f"✅ **LUKEMA:** {len(synced)} komentoa synkronoitu onnistuneesti!")
 
     @app_commands.command(name="bot_restart", description="🔌 Sammuta botti (Railway käynnistää uudelleen)")
-    @app_commands.checks.has_permissions(administrator=True)
     async def restart(self, interaction: discord.Interaction):
         if interaction.user.id != self.owner_id:
             return await interaction.response.send_message("❌ Vain omistaja voi käynnistää botin uudelleen.", ephemeral=True)

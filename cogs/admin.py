@@ -6,14 +6,14 @@ import os
 class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Käytetään samaa ID:tä kuin ohjeessa
-        self.owner_id = 398595888953557002
+        # Päivitetty ID:si
+        self.owner_id = 398595888953557002 
 
     # --- JÄRJESTELMÄTYÖKALUT ---
 
     @app_commands.command(name="force_sync", description="🔄 Pakota kaikkien Slash-komentojen päivitys Discordiin")
     async def sync(self, interaction: discord.Interaction):
-        # Tarkistetaan onko käyttäjä admin
+        # Tarkistetaan onko käyttäjä admin (sisäinen tarkistus, ei piilota komentoa)
         if not interaction.user.guild_permissions.administrator:
             return await interaction.response.send_message("❌ Tämä vaatii järjestelmänvalvojan oikeudet.", ephemeral=True)
             

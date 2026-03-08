@@ -12,3 +12,4 @@ feedparser
 aiohttp
 google-genai
 psutil
+google-generativeai

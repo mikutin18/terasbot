@@ -9,8 +9,10 @@ from datetime import datetime
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        # Alustetaan Gemini-asiakas
         self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         
+        # Käynnistetään automaattinen looppi
         if not self.daily_loop.is_running():
             self.daily_loop.start()
 
@@ -20,7 +22,6 @@ class AIToiminnot(commands.Cog):
     # --- 1. AI-KANAVAN ASETUS ---
     @app_commands.command(name="aseta_ai_kanava", description="📍 Aseta kanava jatkuvalle AI-keskustelulle")
     async def set_ai_chat(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        # Tarkistus sisällä
         if not interaction.user.guild_permissions.administrator:
             return await interaction.response.send_message("❌ Tämä vaatii järjestelmänvalvojan oikeudet.", ephemeral=True)
 
@@ -59,27 +60,7 @@ class AIToiminnot(commands.Cog):
         else:
             await interaction.response.send_message("❌ Anna tunti väliltä 0-23.")
 
-    # --- 3. TESTIKOMENTO (Näkyy ja toimii kaikille) ---
-    @app_commands.command(name="testi_kysymys", description="🕵️ Testaa päivän kysymyksen generointia välittömästi")
-    async def test_q(self, interaction: discord.Interaction):
-        await interaction.response.defer(thinking=True)
-        try:
-            tyylit = ["hauska", "syvällinen", "nörtti", "outo"]
-            valittu = random.choice(tyylit)
-            prompt = f"Keksi yksi {valittu} kysymys suomeksi Discord-yhteisölle. Vain kysymys."
-            
-            response = self.client.models.generate_content(
-                model="gemini-1.5-flash", 
-                contents=prompt
-            )
-            
-            embed = discord.Embed(title="🤔 Testikysymys", description=response.text, color=0x3498db)
-            embed.set_footer(text=f"Tyyli: {valittu} • TeräsBot AI")
-            await interaction.followup.send(embed=embed)
-        except Exception as e:
-            await interaction.followup.send(f"❌ Virhe tekoäly-yhteydessä: {e}")
-
-    # --- 4. KAIKKI ASETUKSET -KOMENTO ---
+    # --- 3. KAIKKI ASETUKSET -KOMENTO ---
     @app_commands.command(name="ai_asetukset", description="📋 Näytä nykyiset AI-kanava-asetukset")
     async def show_settings(self, interaction: discord.Interaction):
         if not interaction.user.guild_permissions.administrator:
@@ -101,7 +82,7 @@ class AIToiminnot(commands.Cog):
         
         await interaction.response.send_message(embed=embed)
 
-    # --- AUTOMAATIO-LOOPPI (Pidetään ennallaan) ---
+    # --- AUTOMAATIO-LOOPPI (Päivän Kysymys) ---
     @tasks.loop(hours=1)
     async def daily_loop(self):
         now = datetime.now()

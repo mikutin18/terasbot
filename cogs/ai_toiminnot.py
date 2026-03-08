@@ -1,7 +1,7 @@
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from google import genai  # Käytetään uutta google-genai kirjastoa
+from google import genai 
 import os
 import random
 from datetime import datetime
@@ -9,10 +9,8 @@ from datetime import datetime
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Alustetaan uusi Gemini-asiakas
         self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         
-        # Käynnistetään automaattinen looppi
         if not self.daily_loop.is_running():
             self.daily_loop.start()
 
@@ -21,8 +19,11 @@ class AIToiminnot(commands.Cog):
 
     # --- 1. AI-KANAVAN ASETUS ---
     @app_commands.command(name="aseta_ai_kanava", description="📍 Aseta kanava jatkuvalle AI-keskustelulle")
-    @app_commands.checks.has_permissions(administrator=True)
     async def set_ai_chat(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        # Tarkistus sisällä
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("❌ Tämä vaatii järjestelmänvalvojan oikeudet.", ephemeral=True)
+
         await self.bot.config_col.update_one(
             {"guild_id": interaction.guild_id},
             {"$set": {"ai_channel": kanava.id}},
@@ -32,8 +33,10 @@ class AIToiminnot(commands.Cog):
 
     # --- 2. PÄIVÄN KYSYMYKSEN ASETUKSET ---
     @app_commands.command(name="aseta_paivankysymys", description="📍 Aseta kanava automaattisille päivän kysymyksille")
-    @app_commands.checks.has_permissions(administrator=True)
     async def set_daily_q(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("❌ Tämä vaatii järjestelmänvalvojan oikeudet.", ephemeral=True)
+
         await self.bot.config_col.update_one(
             {"guild_id": interaction.guild_id},
             {"$set": {"daily_q_channel": kanava.id}},
@@ -42,8 +45,10 @@ class AIToiminnot(commands.Cog):
         await interaction.response.send_message(f"✅ Päivän kysymykset ilmestyvät tänne: {kanava.mention}")
 
     @app_commands.command(name="aseta_paivankysymys_aika", description="⏰ Aseta klo-aika kysymykselle (0-23)")
-    @app_commands.checks.has_permissions(administrator=True)
     async def set_daily_time(self, interaction: discord.Interaction, tunti: int):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("❌ Tämä vaatii järjestelmänvalvojan oikeudet.", ephemeral=True)
+
         if 0 <= tunti <= 23:
             await self.bot.config_col.update_one(
                 {"guild_id": interaction.guild_id},
@@ -54,7 +59,7 @@ class AIToiminnot(commands.Cog):
         else:
             await interaction.response.send_message("❌ Anna tunti väliltä 0-23.")
 
-    # --- 3. TESTIKOMENTO (UUSI NIMI) ---
+    # --- 3. TESTIKOMENTO (Näkyy ja toimii kaikille) ---
     @app_commands.command(name="testi_kysymys", description="🕵️ Testaa päivän kysymyksen generointia välittömästi")
     async def test_q(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
@@ -63,7 +68,6 @@ class AIToiminnot(commands.Cog):
             valittu = random.choice(tyylit)
             prompt = f"Keksi yksi {valittu} kysymys suomeksi Discord-yhteisölle. Vain kysymys."
             
-            # Generointi uudella kirjastolla
             response = self.client.models.generate_content(
                 model="gemini-1.5-flash", 
                 contents=prompt
@@ -77,8 +81,10 @@ class AIToiminnot(commands.Cog):
 
     # --- 4. KAIKKI ASETUKSET -KOMENTO ---
     @app_commands.command(name="ai_asetukset", description="📋 Näytä nykyiset AI-kanava-asetukset")
-    @app_commands.checks.has_permissions(administrator=True)
     async def show_settings(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("❌ Vain adminit voivat nähdä asetukset.", ephemeral=True)
+
         config = await self.bot.config_col.find_one({"guild_id": interaction.guild_id})
         
         if not config:
@@ -95,7 +101,7 @@ class AIToiminnot(commands.Cog):
         
         await interaction.response.send_message(embed=embed)
 
-    # --- AUTOMAATIO-LOOPPI ---
+    # --- AUTOMAATIO-LOOPPI (Pidetään ennallaan) ---
     @tasks.loop(hours=1)
     async def daily_loop(self):
         now = datetime.now()

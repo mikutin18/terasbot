@@ -10,5 +10,5 @@ davey
 static-ffmpeg
 feedparser
 aiohttp
-google-genai
+google-generativeai
 psutil

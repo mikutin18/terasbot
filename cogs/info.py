@@ -26,13 +26,18 @@ class Info(commands.Cog):
         if self.bot.user.avatar:
             embed.set_thumbnail(url=self.bot.user.avatar.url)
         
-        # --- PERUSKATEGORIAT (Näkyvät aina kaikille) ---
-        # Poistettu /testi_kysymys tästä listasta
+        # --- PERUSKATEGORIAT ---
         embed.add_field(name="🧠 Tekoäly & Viihde", value="`/vitsi`, `/sää`, `/noppa`", inline=False)
         embed.add_field(name="🎵 Musiikki", value="`/soita`, `/pysäytä`, `/liity`", inline=False)
         embed.add_field(name="📺 Striimit", value="`/twitch lisaa`, `/kick lisaa`, `/striimi_kanava`", inline=False)
         embed.add_field(name="🛡️ Moderointi", value="`/tyhjenna`, `/banni`, `/jaahy`, `/aseta_lokikanava`", inline=False)
-        embed.add_field(name="⚙️ Admin", value="`/ai_asetukset`, `/aseta_ai_kanava`, `/force_sync`", inline=False)
+        
+        # --- ADMIN (Tässä on nyt uudet komennot!) ---
+        embed.add_field(
+            name="⚙️ Admin & Asetukset", 
+            value="`/ai_asetukset`, `/aseta_ai_kanava`, `/aseta_tervetuloa_kanava`, `/aseta_jasen_rooli`, `/aseta_striimaaja_rooli`, `/testaa_tervetuloa`, `/force_sync`", 
+            inline=False
+        )
         
         # --- SALAISET KOMENNOT (Vain jos omistaja ja valittu True) ---
         if is_owner_view:

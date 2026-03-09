@@ -27,8 +27,43 @@ class Striimit(commands.Cog):
         conf = await self.bot.config_col.find_one({"guild_id": g_id})
         ch_id = conf.get("twitch_announce_channel") if conf else None
         if ch_id:
-            return self.bot.get_channel(int(ch_id))
+            try:
+                return self.bot.get_channel(int(ch_id))
+            except:
+                return None
         return None
+
+    # --- AUTOMAATTINEN TUNNISTUS (Presence) ---
+    @commands.Cog.listener()
+    async def on_presence_update(self, before, after):
+        """Kyttää automaattisesti striimin aloitusta ja tallentaa Twitch-nimen."""
+        if not after.guild or after.bot:
+            return
+
+        # Tarkistetaan onko käyttäjällä 'Striimaaja'-rooli
+        # Huom: Varmista että roolin nimi on täsmälleen tämä tai käytä ID:tä
+        on_striimaaja = any(r.name == "Striimaaja" for r in after.roles)
+        if not on_striimaaja:
+            return
+
+        for activity in after.activities:
+            if isinstance(activity, discord.Streaming):
+                if activity.platform and activity.platform.lower() == "twitch":
+                    # Napataan nimi URL:n lopusta (esim. twitch.tv/jekka_xd -> jekka_xd)
+                    twitch_nimi = activity.url.split("/")[-1].lower()
+                    
+                    # Tallennetaan kantaan jos ei jo ole
+                    exists = await self.bot.db["twitch_follows"].find_one({
+                        "guild_id": after.guild.id, 
+                        "twitch_name": twitch_nimi
+                    })
+                    
+                    if not exists:
+                        await self.bot.db["twitch_follows"].insert_one({
+                            "guild_id": after.guild.id, 
+                            "twitch_name": twitch_nimi
+                        })
+                        print(f"🤖 Automaatti: Lisätty {after.name} seurantaan (Twitch: {twitch_nimi})")
 
     # --- PÄÄSILMUKKA ---
     @tasks.loop(minutes=2)
@@ -47,6 +82,7 @@ class Striimit(commands.Cog):
                             live_data = data.get("data", [])
                             is_live = len(live_data) > 0
                             key = f"twitch_{g_id}_{name}"
+                            
                             if is_live and self.active_streams.get(key) != "live":
                                 self.active_streams[key] = "live"
                                 await self.announce_live(g_id, live_data[0], "twitch")
@@ -64,6 +100,7 @@ class Striimit(commands.Cog):
                         live_data = data.get("livestream")
                         is_live = live_data is not None
                         key = f"kick_{g_id}_{name}"
+                        
                         if is_live and self.active_streams.get(key) != "live":
                             self.active_streams[key] = "live"
                             await self.announce_live(g_id, data, "kick")
@@ -102,7 +139,11 @@ class Striimit(commands.Cog):
 
     @twitch_group.command(name="lisaa", description="Lisää Twitch-striimaaja seurantaan")
     async def twitch_add(self, interaction: discord.Interaction, nimi: str):
-        await self.bot.db["twitch_follows"].insert_one({"guild_id": interaction.guild_id, "twitch_name": nimi.lower()})
+        await self.bot.db["twitch_follows"].update_one(
+            {"guild_id": interaction.guild_id, "twitch_name": nimi.lower()},
+            {"$set": {"twitch_name": nimi.lower()}},
+            upsert=True
+        )
         await interaction.response.send_message(f"✅ Twitch-seuranta lisätty: {nimi}")
 
     @twitch_group.command(name="poista", description="Poista Twitch-striimaaja seurannasta")
@@ -116,12 +157,22 @@ class Striimit(commands.Cog):
         nimet = [entry["twitch_name"] async for entry in cursor]
         await interaction.response.send_message(f"📜 **Seurattavat Twitch-kanavat:**\n{', '.join(nimet) if nimet else 'Ei seurattavia kanavia.'}")
 
+    @twitch_group.command(name="nollaa", description="🗑️ Tyhjennä KAIKKI seurattavat Twitch-kanavat")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def twitch_clear(self, interaction: discord.Interaction):
+        await self.bot.db["twitch_follows"].delete_many({"guild_id": interaction.guild_id})
+        await interaction.response.send_message("💥 Kaikki Twitch-kanavat poistettu seurannasta.")
+
     # --- KICK RYHMÄ ---
     kick_group = app_commands.Group(name="kick", description="Kick-seurannan hallinta")
 
     @kick_group.command(name="lisaa", description="Lisää Kick-striimaaja seurantaan")
     async def kick_add(self, interaction: discord.Interaction, nimi: str):
-        await self.bot.db["kick_follows"].insert_one({"guild_id": interaction.guild_id, "kick_name": nimi.lower()})
+        await self.bot.db["kick_follows"].update_one(
+            {"guild_id": interaction.guild_id, "kick_name": nimi.lower()},
+            {"$set": {"kick_name": nimi.lower()}},
+            upsert=True
+        )
         await interaction.response.send_message(f"✅ Kick-seuranta lisätty: {nimi}")
 
     @kick_group.command(name="poista", description="Poista Kick-striimaaja seurannasta")

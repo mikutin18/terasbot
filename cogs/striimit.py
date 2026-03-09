@@ -78,8 +78,8 @@ class Striimit(commands.Cog):
                     )
 
     # --- PÄÄSILMUKKA ---
-    @tasks.loop(minutes=2)
-    async def check_loop(self):
+    @tasks.loop(minutes=1)
+    async def check_loophttps://discord.com/channels/1022550705619337256/1022550706311417863(self):
         # 1. TWITCH TARKISTUS
         twitch_token = await self.get_twitch_token()
         if twitch_token:
@@ -202,3 +202,4 @@ class Striimit(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Striimit(bot))
+

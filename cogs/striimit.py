@@ -3,11 +3,14 @@ from discord import app_commands
 from discord.ext import commands, tasks
 import aiohttp
 import os
+from google import genai # Uusi standardi AI-kutsuille
 
 class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.active_streams = {}
+        # Alustetaan AI-client ilmoituksia varten
+        self.ai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         self.check_loop.start()
 
     def cog_unload(self):
@@ -36,12 +39,9 @@ class Striimit(commands.Cog):
     # --- AUTOMAATTINEN TUNNISTUS (Presence) ---
     @commands.Cog.listener()
     async def on_presence_update(self, before, after):
-        """Kyttää automaattisesti striimin aloitusta ja tallentaa Twitch-nimen."""
         if not after.guild or after.bot:
             return
 
-        # Tarkistetaan onko käyttäjällä 'Striimaaja'-rooli
-        # Huom: Varmista että roolin nimi on täsmälleen tämä tai käytä ID:tä
         on_striimaaja = any(r.name == "Striimaaja" for r in after.roles)
         if not on_striimaaja:
             return
@@ -49,21 +49,13 @@ class Striimit(commands.Cog):
         for activity in after.activities:
             if isinstance(activity, discord.Streaming):
                 if activity.platform and activity.platform.lower() == "twitch":
-                    # Napataan nimi URL:n lopusta (esim. twitch.tv/jekka_xd -> jekka_xd)
                     twitch_nimi = activity.url.split("/")[-1].lower()
                     
-                    # Tallennetaan kantaan jos ei jo ole
-                    exists = await self.bot.db["twitch_follows"].find_one({
-                        "guild_id": after.guild.id, 
-                        "twitch_name": twitch_nimi
-                    })
-                    
-                    if not exists:
-                        await self.bot.db["twitch_follows"].insert_one({
-                            "guild_id": after.guild.id, 
-                            "twitch_name": twitch_nimi
-                        })
-                        print(f"🤖 Automaatti: Lisätty {after.name} seurantaan (Twitch: {twitch_nimi})")
+                    await self.bot.db["twitch_follows"].update_one(
+                        {"guild_id": after.guild.id, "twitch_name": twitch_nimi},
+                        {"$set": {"twitch_name": twitch_nimi}},
+                        upsert=True
+                    )
 
     # --- PÄÄSILMUKKA ---
     @tasks.loop(minutes=2)
@@ -107,23 +99,49 @@ class Striimit(commands.Cog):
                         elif not is_live:
                             self.active_streams[key] = "offline"
 
-    # --- ILMOITUKSET ---
+    # --- ILMOITUKSET (AI-HIGHLIGHT) ---
     async def announce_live(self, g_id, d, platform):
         ch = await self.get_announce_channel(g_id)
         if not ch: return
 
-        if platform == "twitch":
-            e = discord.Embed(title=f"💜 {d['user_name']} on livenä Twitchissä!", url=f"https://twitch.tv/{d['user_login']}", color=0x9146FF)
-            e.set_image(url=d['thumbnail_url'].replace("{width}","1280").replace("{height}","720"))
-            e.set_footer(text=f"Peli: {d.get('game_name', 'Tuntematon')}")
-            await ch.send(content="@everyone", embed=e)
-        elif platform == "kick":
-            e = discord.Embed(title=f"💚 {d['user']['username']} on livenä Kickissä!", url=f"https://kick.com/{d['slug']}", color=0x53FC18)
-            if d.get('livestream') and d['livestream'].get('thumbnail'):
-                e.set_image(url=d['livestream']['thumbnail']['url'])
-            await ch.send(content="@everyone", embed=e)
+        # Haetaan perustiedot AI-prompteja varten
+        user_name = d['user_name'] if platform == "twitch" else d['user']['username']
+        title = d.get('title', 'Ei otsikkoa') if platform == "twitch" else d['livestream'].get('session_title', 'Ei otsikkoa')
+        game = d.get('game_name', 'Tuntematon peli') if platform == "twitch" else d.get('category', {}).get('name', 'Joku peli')
+        
+        # Luodaan uniikki myyntipuhe Geminillä
+        prompt = (
+            f"Luo lyhyt (max 2 lausetta), innostava ja hieman humoristinen Discord-ilmoitus striimaajalle {user_name}. "
+            f"Hän striimaa peliä {game} otsikolla '{title}'. "
+            f"Käytä hymiöitä. Vain suomenkielinen ilmoitusteksti."
+        )
 
-    # --- YHTEISET ASETUKSET ---
+        try:
+            response = self.ai_client.models.generate_content(
+                model="gemini-2.0-flash",
+                contents=prompt
+            )
+            promo_teksti = response.text
+        except Exception as e:
+            promo_teksti = f"🔴 {user_name} on nyt livenä! Tule katsomaan menoa."
+            print(f"AI Highlight virhe: {e}")
+
+        # Rakennetaan Embed
+        color = 0x9146FF if platform == "twitch" else 0x53FC18
+        url = f"https://twitch.tv/{d.get('user_login', user_name)}" if platform == "twitch" else f"https://kick.com/{d.get('slug', user_name)}"
+        
+        e = discord.Embed(title=f"🎬 {user_name} hyppäsi livenä!", description=promo_teksti, url=url, color=color)
+        e.add_field(name="Peli", value=game, inline=True)
+        e.add_field(name="Otsikko", value=title, inline=True)
+
+        if platform == "twitch":
+            e.set_image(url=d['thumbnail_url'].replace("{width}","1280").replace("{height}","720"))
+        elif d.get('livestream') and d['livestream'].get('thumbnail'):
+            e.set_image(url=d['livestream']['thumbnail']['url'])
+
+        await ch.send(content="@everyone", embed=e)
+
+    # --- ASETUKSET JA HALLINTA ---
     @app_commands.command(name="striimi_kanava", description="📍 Aseta kanava striimi-ilmoituksille")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_notify_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
@@ -134,7 +152,7 @@ class Striimit(commands.Cog):
         )
         await interaction.response.send_message(f"✅ Ilmoitukset ohjattu kanavalle: {kanava.mention}")
 
-    # --- TWITCH RYHMÄ ---
+    # TWITCH RYHMÄ
     twitch_group = app_commands.Group(name="twitch", description="Twitch-seurannan hallinta")
 
     @twitch_group.command(name="lisaa", description="Lisää Twitch-striimaaja seurantaan")
@@ -163,7 +181,7 @@ class Striimit(commands.Cog):
         await self.bot.db["twitch_follows"].delete_many({"guild_id": interaction.guild_id})
         await interaction.response.send_message("💥 Kaikki Twitch-kanavat poistettu seurannasta.")
 
-    # --- KICK RYHMÄ ---
+    # KICK RYHMÄ
     kick_group = app_commands.Group(name="kick", description="Kick-seurannan hallinta")
 
     @kick_group.command(name="lisaa", description="Lisää Kick-striimaaja seurantaan")

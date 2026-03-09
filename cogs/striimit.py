@@ -36,7 +36,7 @@ class Striimit(commands.Cog):
         ch_id = conf.get("striimi_ilmoitus_kanava")
         if ch_id:
             try:
-                # Yritetään ensin välimuistista, sitten hakemalla
+                # Yritetään hakea kanava
                 channel = self.bot.get_channel(int(ch_id))
                 if not channel:
                     channel = await self.bot.fetch_channel(int(ch_id))
@@ -63,7 +63,6 @@ class Striimit(commands.Cog):
         """Apuritapahtuma striimaajan tunnistamiseen."""
         if member.bot or not member.guild: return
         
-        # Tarkistetaan onko käyttäjällä 'Striimaaja'-rooli
         if not any(r.name == "Striimaaja" for r in member.roles): return
 
         for activity in member.activities:
@@ -77,9 +76,9 @@ class Striimit(commands.Cog):
                         upsert=True
                     )
 
-    # --- PÄÄSILMUKKA ---
+    # --- PÄÄSILMUKKA (Tarkistus 1 minuutin välein) ---
     @tasks.loop(minutes=1)
-    async def check_loophttps://discord.com/channels/1022550705619337256/1022550706311417863(self):
+    async def check_loop(self):
         # 1. TWITCH TARKISTUS
         twitch_token = await self.get_twitch_token()
         if twitch_token:
@@ -137,9 +136,11 @@ class Striimit(commands.Cog):
         )
 
         try:
-            response = self.ai_client.models.generate_content(model="gemini-2.0-flash", contents=prompt)
+            # Käytetään gemini-1.5-flash mallia 404-virheen välttämiseksi
+            response = self.ai_client.models.generate_content(model="gemini-1.5-flash", contents=prompt)
             promo_teksti = response.text
-        except:
+        except Exception as e:
+            print(f"❌ AI-virhe: {e}")
             promo_teksti = f"🔴 {user_name} hyppäsi juuri livenä! Tule mukaan!"
 
         color = 0x9146FF if platform == "twitch" else 0x53FC18
@@ -202,4 +203,3 @@ class Striimit(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Striimit(bot))
-

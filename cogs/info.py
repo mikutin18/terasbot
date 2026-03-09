@@ -68,7 +68,7 @@ class Info(commands.Cog):
             
         embed.add_field(name="Tekniikka", value="Python & Discord.py\nGemini 3 Flash AI", inline=True)
         embed.add_field(name="Tilastot", value=f"Palvelimia: {len(self.bot.guilds)}\nUptime: {uptime}", inline=True)
-        embed.set_footer(text="Kehittäjä: Miku Sojakka | 2026")
+        embed.set_footer(text="Kehittäjä: Teräsmies100| 2026")
         
         await interaction.response.send_message(embed=embed)
 

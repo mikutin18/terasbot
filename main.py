@@ -55,7 +55,9 @@ class TerasBot(commands.Bot):
         )
         
         # Synkronoidaan Slash-komennot Discordin kanssa
+        print("🔄 Synkronoidaan slash-komentoja...")
         try:
+            # Synkronoi kaikki globaalit komennot
             synced = await self.tree.sync()
             logger.info(f"✅ Synkronoitu {len(synced)} Slash-komentoa.")
         except Exception as e:

@@ -1,7 +1,7 @@
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from google import genai 
+import google.generativeai as genai # Päivitetty kirjasto
 import os
 import random
 from datetime import datetime
@@ -9,8 +9,10 @@ from datetime import datetime
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Alustetaan Gemini-asiakas
-        self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+        # Alustetaan Gemini-asiakas uuden kirjaston mukaisesti
+        genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+        # Käytetään gemini-1.5-flash -mallia (vakaa versio)
+        self.model = genai.GenerativeModel('gemini-1.5-flash')
         
         # Käynnistetään automaattinen looppi
         if not self.daily_loop.is_running():
@@ -86,6 +88,7 @@ class AIToiminnot(commands.Cog):
     @tasks.loop(hours=1)
     async def daily_loop(self):
         now = datetime.now()
+        # Haetaan kaikki palvelimet, joilla on kanava asetettu
         cursor = self.bot.config_col.find({"daily_q_channel": {"$exists": True}})
         async for config in cursor:
             target_hour = config.get("daily_q_time", 9)
@@ -96,16 +99,14 @@ class AIToiminnot(commands.Cog):
                         tyylit = ["hauska", "syvällinen", "nörtti", "outo"]
                         prompt = f"Keksi yksi {random.choice(tyylit)} kysymys suomeksi Discord-yhteisölle. Vain kysymys."
                         
-                        response = self.client.models.generate_content(
-                            model="gemini-1.5-flash", 
-                            contents=prompt
-                        )
+                        # Päivitetty generointikutsu uuden kirjaston mukaan
+                        response = self.model.generate_content(prompt)
                         
                         embed = discord.Embed(title="🤔 Päivän Kysymys!", description=response.text, color=0x3498db)
                         embed.set_footer(text=f"Asetettu aika: {target_hour}:00")
                         await channel.send(embed=embed)
                     except Exception as e:
-                        print(f"Automaatiovirhe: {e}")
+                        print(f"AI-automaatiovirhe: {e}")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

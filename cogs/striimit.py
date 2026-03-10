@@ -9,7 +9,7 @@ class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.active_streams = {}
-        # PAKOTETAAN v1-rajapinta 404-virheen estämiseksi
+        # Alustetaan client v1-rajapinnalla
         self.ai_client = genai.Client(
             api_key=os.getenv("GEMINI_API_KEY"),
             http_options={'api_version': 'v1'}
@@ -76,7 +76,8 @@ class Striimit(commands.Cog):
         user_name, title, game = d['user_name'], d.get('title', 'Ei otsikkoa'), d.get('game_name', 'Tuntematon peli')
         prompt = f"Luo lyhyt, innostava ja humoristinen Discord-ilmoitus striimaajalle {user_name}. Hän striimaa peliä {game} otsikolla '{title}'. Käytä hymiöitä. Vain suomenkielinen ilmoitusteksti."
         try:
-            response = self.ai_client.models.generate_content(model="gemini-1.5-flash", contents=prompt)
+            # LISÄTTY 'models/' etuliite
+            response = self.ai_client.models.generate_content(model="models/gemini-1.5-flash", contents=prompt)
             promo_teksti = response.text
         except Exception as e:
             print(f"❌ AI-virhe (striimit): {e}")

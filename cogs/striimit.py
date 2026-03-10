@@ -9,7 +9,7 @@ class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.active_streams = {}
-        # Poistettu api_version pakotus, annetaan kirjaston valita paras reitti
+        # Käytetään oletusasetuksia
         self.ai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         self.check_loop.start()
 
@@ -56,18 +56,19 @@ class Striimit(commands.Cog):
             print(f"Striimi-loop virhe: {e}")
 
     async def announce_live(self, g_id, d):
-        # Haetaan kanava konfiguraatiosta
         conf = await self.bot.config_col.find_one({"guild_id": g_id})
         ch_id = conf.get("striimi_ilmoitus_kanava") if conf else None
         if not ch_id: return
-        channel = self.bot.get_channel(int(ch_id)) or await self.bot.fetch_channel(int(ch_id))
+        try:
+            channel = self.bot.get_channel(int(ch_id)) or await self.bot.fetch_channel(int(ch_id))
+        except: return
         
         user_name, title, game = d['user_name'], d.get('title', 'Ei otsikkoa'), d.get('game_name', 'Tuntematon peli')
-        prompt = f"Luo lyhyt, innostava ja humoristinen Discord-ilmoitus striimaajalle {user_name}. Hän striimaa peliä {game} otsikolla '{title}'. Käytä hymiöitä. Vain suomenkielinen ilmoitusteksti."
+        prompt = f"Luo lyhyt, innostava ja humoristinen Discord-ilmoitus striimaajalle {user_name}. Hän striimaa peliä {game} otsikolla '{title}'. Käytä hymiöitä. Vain suomenkielinen ilmoitus."
         
         try:
-            # Käytetään Gemini 2.0 Flashia ilman 'models/' etuliitettä
-            response = self.ai_client.models.generate_content(model="gemini-2.0-flash", contents=prompt)
+            # TÄSSÄ MUUTOS: Vakaa mallinimi
+            response = self.ai_client.models.generate_content(model="gemini-2.0-flash-001", contents=prompt)
             promo_teksti = response.text
         except Exception as e:
             print(f"❌ AI-virhe (striimit): {e}")
@@ -92,11 +93,6 @@ class Striimit(commands.Cog):
         fake_data = {'user_name': nimi, 'user_login': nimi.lower(), 'title': 'Testistriimi toimii!', 'game_name': 'Testaus', 'thumbnail_url': 'https://static-cdn.jtvnw.net/ttv-static/404_preview-1280x720.jpg'}
         await self.announce_live(interaction.guild_id, fake_data)
         await interaction.followup.send("✅ Testi-ilmoitus lähetetty!")
-
-    @twitch_group.command(name="lisaa", description="Lisää seuranta")
-    async def twitch_add(self, interaction: discord.Interaction, nimi: str):
-        await self.bot.db["twitch_follows"].update_one({"guild_id": interaction.guild_id, "twitch_name": nimi.lower()}, {"$set": {"twitch_name": nimi.lower()}}, upsert=True)
-        await interaction.response.send_message(f"✅ Lisätty: {nimi}")
 
 async def setup(bot):
     await bot.add_cog(Striimit(bot))

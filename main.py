@@ -1,4 +1,4 @@
-import discord
+´import discord
 from discord.ext import commands
 import os
 import asyncio
@@ -9,9 +9,6 @@ from dotenv import load_dotenv
 load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('terasbot')
-
-# ⚠️ LAITA TÄHÄN PALVELIMEN ID (Klikkaa palvelimen nimeä -> Kopioi ID)
-TEST_GUILD_ID = 1022550705619337256
 
 class TerasBot(commands.Bot):
     def __init__(self):
@@ -40,13 +37,20 @@ class TerasBot(commands.Bot):
         await self.change_presence(activity=discord.Game(name="/ohje | 2026"))
         print(f"🤖 {self.user} ON LIVENÄ!")
         
+        # --- PUHDISTUS JA SYNKRONOINTI ---
         try:
-            guild = discord.Object(id=TEST_GUILD_ID)
-            self.tree.copy_global_to(guild=guild)
-            synced = await self.tree.sync(guild=guild)
-            print(f"⚡ PIKASYNRONTI VALMIS: {len(synced)} komentoa näkyy nyt palvelimellasi!")
+            guild_id = 1022550705619337256 # ⚠️ VAIHDA TÄMÄ PALVELIMESI ID:KSI
+            guild = discord.Object(id=guild_id)
+            
+            # 1. Poistetaan vanhat tuplat palvelimelta
+            self.tree.clear_commands(guild=guild)
+            await self.tree.sync(guild=guild)
+            
+            # 2. Synkronoidaan kaikki globaalisti (sisältää /ping, /reboot jne.)
+            synced = await self.tree.sync()
+            print(f"🔄 Globaali synkronointi valmis: {len(synced)} komentoa rekisteröity.")
         except Exception as e:
-            print(f"❌ Pikasync epäonnistui: {e}")
+            print(f"❌ Synkronointivirhe: {e}")
 
 async def main():
     token = os.getenv("TOKEN")

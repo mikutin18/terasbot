@@ -9,7 +9,7 @@ class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.active_streams = {}
-        # Käytetään oletusasetuksia
+        # Alustetaan täysin oletuksilla
         self.ai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         self.check_loop.start()
 
@@ -64,15 +64,21 @@ class Striimit(commands.Cog):
         except: return
         
         user_name, title, game = d['user_name'], d.get('title', 'Ei otsikkoa'), d.get('game_name', 'Tuntematon peli')
-        prompt = f"Luo lyhyt, innostava ja humoristinen Discord-ilmoitus striimaajalle {user_name}. Hän striimaa peliä {game} otsikolla '{title}'. Käytä hymiöitä. Vain suomenkielinen ilmoitus."
+        prompt = f"Luo lyhyt ja innostava Discord-ilmoitus striimaajalle {user_name}. Peli: {game}. Otsikko: {title}."
+        
+        promo_teksti = f"🔴 {user_name} on nyt livenä! Tule mukaan katsomaan!" # Oletusteksti
         
         try:
-            # TÄSSÄ MUUTOS: Vakaa mallinimi
-            response = self.ai_client.models.generate_content(model="gemini-2.0-flash-001", contents=prompt)
+            # Kokeillaan kokeellista 2.0 nimeä
+            response = self.ai_client.models.generate_content(model="gemini-2.0-flash-exp", contents=prompt)
             promo_teksti = response.text
-        except Exception as e:
-            print(f"❌ AI-virhe (striimit): {e}")
-            promo_teksti = f"🔴 {user_name} on nyt livenä! Tule mukaan katsomaan!"
+        except:
+            try:
+                # Jos se epäonnistuu, kokeillaan varmaa 1.5-mallia
+                response = self.ai_client.models.generate_content(model="gemini-1.5-flash", contents=prompt)
+                promo_teksti = response.text
+            except Exception as e:
+                print(f"❌ AI-virhe (kaikki mallit): {e}")
 
         e = discord.Embed(title=f"🎬 {user_name} on livenä!", description=promo_teksti, url=f"https://twitch.tv/{d['user_login']}", color=0x9146FF)
         e.add_field(name="Peli", value=game, inline=True)

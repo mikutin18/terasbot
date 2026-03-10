@@ -1,14 +1,9 @@
-google-generativeai
-yt-dlp>=2024.12.06
+requests
+aiohttp
 discord.py
 motor
 dnspython
 python-dotenv
-requests
 Pillow
 PyNaCl
-davey
-static-ffmpeg
-feedparser
-aiohttp
-psutil
+yt-dlp>=2024.12.06

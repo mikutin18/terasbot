@@ -7,3 +7,4 @@ python-dotenv
 Pillow
 PyNaCl
 yt-dlp>=2024.12.06
+psutil

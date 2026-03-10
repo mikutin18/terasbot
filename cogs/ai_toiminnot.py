@@ -1,7 +1,7 @@
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from google import genai  # Uusi standardi
+from google import genai
 import os
 import random
 from datetime import datetime
@@ -9,8 +9,11 @@ from datetime import datetime
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Alustetaan uusi Gemini-asiakas
-        self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+        # Alustetaan Gemini-asiakas pakottamalla v1-rajapinta 404-virheen estämiseksi
+        self.client = genai.Client(
+            api_key=os.getenv("GEMINI_API_KEY"),
+            http_options={'api_version': 'v1'}
+        )
         
         # Käynnistetään automaattinen looppi
         if not self.daily_loop.is_running():
@@ -68,8 +71,11 @@ class AIToiminnot(commands.Cog):
         if not config:
             return await interaction.response.send_message("❌ Asetuksia ei ole vielä määritetty.")
         
-        ai_ch = self.bot.get_channel(config.get("ai_channel"))
-        q_ch = self.bot.get_channel(config.get("daily_q_channel"))
+        ai_ch_id = config.get("ai_channel")
+        q_ch_id = config.get("daily_q_channel")
+        
+        ai_ch = self.bot.get_channel(ai_ch_id) if ai_ch_id else None
+        q_ch = self.bot.get_channel(q_ch_id) if q_ch_id else None
         q_time = config.get("daily_q_time", 9)
 
         embed = discord.Embed(title="⚙️ TeräsBot AI-asetukset", color=0x2ecc71)
@@ -86,22 +92,30 @@ class AIToiminnot(commands.Cog):
         
         async for config in cursor:
             target_hour = config.get("daily_q_time", 9)
+            # Tarkistetaan onko tunti oikea
             if now.hour == target_hour:
                 channel = self.bot.get_channel(config["daily_q_channel"])
+                if not channel:
+                    try:
+                        channel = await self.bot.fetch_channel(config["daily_q_channel"])
+                    except:
+                        continue
+
                 if channel:
                     try:
-                        tyylit = ["hauska", "syvällinen", "nörtti", "outo"]
-                        prompt = f"Keksi yksi {random.choice(tyylit)} kysymys suomeksi Discord-yhteisölle. Vain kysymys."
+                        tyylit = ["hauska", "syvällinen", "nörtti", "outo", "filosofinen"]
+                        prompt = f"Keksi yksi {random.choice(tyylit)} kysymys suomeksi Discord-yhteisölle. Vain kysymys, ei muuta tekstiä."
                         
-                        # Uusi Gemini 2.0 Flash kutsu
+                        # Käytetään gemini-1.5-flash mallia, joka on varmemmin saatavilla v1-api:ssa
                         response = self.client.models.generate_content(
-                            model="gemini-2.0-flash",
+                            model="gemini-1.5-flash",
                             contents=prompt
                         )
                         
                         embed = discord.Embed(title="🤔 Päivän Kysymys!", description=response.text, color=0x3498db)
-                        embed.set_footer(text=f"Asetettu aika: {target_hour}:00")
+                        embed.set_footer(text=f"Automaattinen viesti • Klo {target_hour}:00")
                         await channel.send(embed=embed)
+                        print(f"✅ Päivän kysymys lähetetty kanavalle {channel.name}")
                     except Exception as e:
                         print(f"❌ AI-automaatiovirhe: {e}")
 

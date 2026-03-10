@@ -27,15 +27,18 @@ class AIToiminnot(commands.Cog):
                 try:
                     channel = self.bot.get_channel(ch_id) or await self.bot.fetch_channel(ch_id)
                     if channel:
-                        tyylit = ["hauska", "syvällinen", "outo"]
-                        prompt = f"Keksi yksi {random.choice(tyylit)} kysymys suomeksi Discord-yhteisölle. Vain kysymys."
+                        prompt = "Keksi yksi hauska kysymys suomeksi Discord-yhteisölle. Vain kysymys."
                         
-                        # TÄSSÄ MUUTOS: Vakaa mallinimi
-                        response = self.client.models.generate_content(
-                            model="gemini-2.0-flash-001",
-                            contents=prompt
-                        )
-                        embed = discord.Embed(title="🤔 Päivän Kysymys!", description=response.text, color=0x3498db)
+                        try:
+                            # Kokeillaan experimental-nimeä
+                            response = self.client.models.generate_content(model="gemini-2.0-flash-exp", contents=prompt)
+                            teksti = response.text
+                        except:
+                            # Fallback 1.5 malliin
+                            response = self.client.models.generate_content(model="gemini-1.5-flash", contents=prompt)
+                            teksti = response.text
+                            
+                        embed = discord.Embed(title="🤔 Päivän Kysymys!", description=teksti, color=0x3498db)
                         await channel.send(embed=embed)
                 except Exception as e:
                     print(f"❌ AI-automaatiovirhe: {e}")

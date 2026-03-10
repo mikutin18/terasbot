@@ -5,7 +5,7 @@ from discord.ext import commands
 class Owner(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.owner_id = 1467498145041744165 # Sinun ID
+        self.owner_id = 398595888953557002
 
     @app_commands.command(name="broadcast", description="📢 Lähetä viesti kaikille palvelimille")
     async def broadcast(self, interaction: discord.Interaction, viesti: str):
@@ -48,3 +48,4 @@ class Owner(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Owner(bot))
+

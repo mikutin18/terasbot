@@ -9,11 +9,8 @@ class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.active_streams = {}
-        # Alustetaan client v1-rajapinnalla
-        self.ai_client = genai.Client(
-            api_key=os.getenv("GEMINI_API_KEY"),
-            http_options={'api_version': 'v1'}
-        )
+        # Poistettu api_version pakotus, annetaan kirjaston valita paras reitti
+        self.ai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         self.check_loop.start()
 
     def cog_unload(self):
@@ -32,18 +29,6 @@ class Striimit(commands.Cog):
                         return data.get("access_token")
                     return None
         except: return None
-
-    async def get_announce_channel(self, g_id):
-        conf = await self.bot.config_col.find_one({"guild_id": g_id})
-        if not conf: return None
-        ch_id = conf.get("striimi_ilmoitus_kanava")
-        if ch_id:
-            try:
-                channel = self.bot.get_channel(int(ch_id))
-                if not channel: channel = await self.bot.fetch_channel(int(ch_id))
-                return channel
-            except: return None
-        return None
 
     @tasks.loop(minutes=1)
     async def check_loop(self):
@@ -71,26 +56,30 @@ class Striimit(commands.Cog):
             print(f"Striimi-loop virhe: {e}")
 
     async def announce_live(self, g_id, d):
-        ch = await self.get_announce_channel(g_id)
-        if not ch: return
+        # Haetaan kanava konfiguraatiosta
+        conf = await self.bot.config_col.find_one({"guild_id": g_id})
+        ch_id = conf.get("striimi_ilmoitus_kanava") if conf else None
+        if not ch_id: return
+        channel = self.bot.get_channel(int(ch_id)) or await self.bot.fetch_channel(int(ch_id))
+        
         user_name, title, game = d['user_name'], d.get('title', 'Ei otsikkoa'), d.get('game_name', 'Tuntematon peli')
         prompt = f"Luo lyhyt, innostava ja humoristinen Discord-ilmoitus striimaajalle {user_name}. Hän striimaa peliä {game} otsikolla '{title}'. Käytä hymiöitä. Vain suomenkielinen ilmoitusteksti."
+        
         try:
-            # LISÄTTY 'models/' etuliite
-            response = self.ai_client.models.generate_content(model="models/gemini-1.5-flash", contents=prompt)
+            # Käytetään Gemini 2.0 Flashia ilman 'models/' etuliitettä
+            response = self.ai_client.models.generate_content(model="gemini-2.0-flash", contents=prompt)
             promo_teksti = response.text
         except Exception as e:
             print(f"❌ AI-virhe (striimit): {e}")
-            promo_teksti = f"🔴 {user_name} on nyt livenä! Tule mukaan!"
+            promo_teksti = f"🔴 {user_name} on nyt livenä! Tule mukaan katsomaan!"
 
         e = discord.Embed(title=f"🎬 {user_name} on livenä!", description=promo_teksti, url=f"https://twitch.tv/{d['user_login']}", color=0x9146FF)
         e.add_field(name="Peli", value=game, inline=True)
         e.add_field(name="Striimi", value=title, inline=True)
         e.set_image(url=d['thumbnail_url'].replace("{width}","1280").replace("{height}","720"))
-        await ch.send(content="@everyone", embed=e)
+        await channel.send(content="@everyone", embed=e)
 
     @app_commands.command(name="striimi_kanava", description="📍 Aseta kanava striimi-ilmoituksille")
-    @app_commands.checks.has_permissions(administrator=True)
     async def set_notify_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         await self.bot.config_col.update_one({"guild_id": interaction.guild_id}, {"$set": {"striimi_ilmoitus_kanava": str(kanava.id)}}, upsert=True)
         await interaction.response.send_message(f"✅ Ilmoitukset kanavalle: {kanava.mention}")

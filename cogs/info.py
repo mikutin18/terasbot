@@ -7,20 +7,22 @@ class Info(commands.Cog):
         self.bot = bot
         self.owner_id = 398595888953557002
 
-    @app_commands.command(name="ohje", description="📖 Kaikki komennot")
+    @app_commands.command(name="ohje", description="📖 Näytä listaus kaikista komennoista")
     async def help_command(self, interaction: discord.Interaction):
         embed = discord.Embed(title="TeräsBot — Ohjekirja", color=0x2ecc71)
-        embed.add_field(name="🛡️ Moderointi", value="`/vankila`, `/wanted`, `/tyhjenna`, `/banni`", inline=False)
-        embed.add_field(name="🎲 Viihde", value="`/rakkausmittari`, `/noppa`, `/vitsi`, `/ennustus`", inline=False)
-        embed.add_field(name="🎵 Musiikki", value="`/soita`, `/pysäytä`, `/liity`", inline=False)
-        embed.set_footer(text="Käytä /komento suorittaaksesi toiminnon.")
-
+        embed.add_field(name="🛡️ Moderointi", value="`/vankila`, `/wanted`, `/tyhjenna`, `/banni`, `/jaahy` ", inline=False)
+        embed.add_field(name="📺 Striimit & Somat", value="`/twitch_lisaa`, `/kick_lista`, `/tiktok_seuranta` ", inline=False)
+        embed.add_field(name="🎲 Viihde & Fun", value="`/rakkausmittari`, `/vitsi`, `/noppa`, `/ennustus`, `/lause` ", inline=False)
+        embed.add_field(name="⚙️ Järjestelmä", value="`/tikettipaneeli`, `/tunnustus`, `/kysely`, `/paivankysymys` ", inline=False)
+        embed.add_field(name="🎵 Musiikki", value="`/soita`, `/pysäytä`, `/jono`, `/liity` ", inline=False)
+        embed.set_footer(text="TeräsBot 2026")
+        
         await interaction.response.send_message(embed=embed)
 
         if interaction.user.id == self.owner_id:
-            dev_embed = discord.Embed(title="🛠️ KEHITTÄJÄTYÖKALUT", color=0x34495e)
-            dev_embed.add_field(name="Admin", value="`/reboot`, `/force_sync`, `/statsit`, `/palvelimet`")
-            dev_embed.set_footer(text="Tämä näkyy vain sinulle.")
+            dev_embed = discord.Embed(title="🛠️ KEHITTÄJÄTYÖKALUT (Salainen)", color=0x34495e)
+            dev_embed.add_field(name="Hallinta", value="`/reboot`, `/palvelimet`, `/broadcast`, `/force_sync`, `/blacklist_lisaa` ", inline=False)
+            dev_embed.add_field(name="Status", value="`/statsit`, `/ping`, `/tietoa` ", inline=False)
             await interaction.followup.send(embed=dev_embed, ephemeral=True)
 
 async def setup(bot):

@@ -5,12 +5,11 @@ from discord.ext import commands
 class Info(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # SINUN DISCORD ID:
-        self.owner_id = 398595888953557002 
+        self.owner_id = 1467498145041744165 
 
     @app_commands.command(name="ohje", description="📖 Näytä listaus kaikista komennoista")
     async def help_command(self, interaction: discord.Interaction):
-        # JULKINEN OHJE
+        # JULKINEN OHJE (Ilman tasoja)
         embed = discord.Embed(title="TeräsBot - Ohjekirja", color=0x2ecc71)
         embed.add_field(name="🛡️ Moderointi", value="`/tyhjenna`, `/banni`, `/potki`, `/jaahy`, `/vankila`, `/wanted`", inline=False)
         embed.add_field(name="🎶 Musiikki", value="`/soita`, `/pysäytä`, `/liity`", inline=False)
@@ -21,7 +20,7 @@ class Info(commands.Cog):
 
         await interaction.response.send_message(embed=embed)
 
-        # KEHITTÄJÄNÄKYMÄ (Vain sinulle)
+        # SALAINEN KEHITTÄJÄNÄKYMÄ (Vain sinulle)
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(title="🛠️ KEHITTÄJÄTYÖKALUT (Salainen)", color=0x34495e)
             dev_embed.add_field(name="Hallinta", value="`/reboot`, `/palvelimet`, `/broadcast`, `/leave_guild`, `/force_sync`, `/blacklist_lisaa`", inline=False)

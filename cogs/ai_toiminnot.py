@@ -9,10 +9,8 @@ from datetime import datetime
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.client = genai.Client(
-            api_key=os.getenv("GEMINI_API_KEY"),
-            http_options={'api_version': 'v1'}
-        )
+        # Oletusasetukset, Gemini 2.0 Flash
+        self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         if not self.daily_loop.is_running():
             self.daily_loop.start()
 
@@ -33,14 +31,14 @@ class AIToiminnot(commands.Cog):
         async for config in cursor:
             target_hour = config.get("daily_q_time", 9)
             if now.hour == target_hour:
-                channel = self.bot.get_channel(config["daily_q_channel"])
+                ch_id = config["daily_q_channel"]
+                channel = self.bot.get_channel(ch_id) or await self.bot.fetch_channel(ch_id)
                 if channel:
                     try:
                         tyylit = ["hauska", "syvällinen", "outo"]
                         prompt = f"Keksi yksi {random.choice(tyylit)} kysymys suomeksi Discord-yhteisölle. Vain kysymys."
-                        # LISÄTTY 'models/' etuliite
                         response = self.client.models.generate_content(
-                            model="models/gemini-1.5-flash",
+                            model="gemini-2.0-flash",
                             contents=prompt
                         )
                         embed = discord.Embed(title="🤔 Päivän Kysymys!", description=response.text, color=0x3498db)

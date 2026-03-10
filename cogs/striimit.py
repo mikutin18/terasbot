@@ -3,14 +3,15 @@ from discord import app_commands
 from discord.ext import commands, tasks
 import aiohttp
 import os
-from google import genai
+import google.generativeai as palautus_ai # Käytetään vakaata kirjastoa
 
 class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.active_streams = {}
-        # Alustetaan täysin oletuksilla
-        self.ai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+        # Alustetaan vakaa AI
+        palautus_ai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+        self.model = palautus_ai.GenerativeModel('gemini-1.5-flash')
         self.check_loop.start()
 
     def cog_unload(self):
@@ -63,42 +64,29 @@ class Striimit(commands.Cog):
             channel = self.bot.get_channel(int(ch_id)) or await self.bot.fetch_channel(int(ch_id))
         except: return
         
-        user_name, title, game = d['user_name'], d.get('title', 'Ei otsikkoa'), d.get('game_name', 'Tuntematon peli')
-        prompt = f"Luo lyhyt ja innostava Discord-ilmoitus striimaajalle {user_name}. Peli: {game}. Otsikko: {title}."
-        
-        promo_teksti = f"🔴 {user_name} on nyt livenä! Tule mukaan katsomaan!" # Oletusteksti
+        user_name = d['user_name']
+        promo_teksti = f"🔴 {user_name} on nyt livenä! Tule mukaan katsomaan!"
         
         try:
-            # Kokeillaan kokeellista 2.0 nimeä
-            response = self.ai_client.models.generate_content(model="gemini-2.0-flash-exp", contents=prompt)
-            promo_teksti = response.text
-        except:
-            try:
-                # Jos se epäonnistuu, kokeillaan varmaa 1.5-mallia
-                response = self.ai_client.models.generate_content(model="gemini-1.5-flash", contents=prompt)
+            # Käytetään vakaata kirjastoa generointiin
+            prompt = f"Luo lyhyt ja innostava suomenkielinen ilmoitus striimaajalle {user_name}. Käytä hymiöitä."
+            response = self.model.generate_content(prompt)
+            if response.text:
                 promo_teksti = response.text
-            except Exception as e:
-                print(f"❌ AI-virhe (kaikki mallit): {e}")
+        except Exception as e:
+            print(f"❌ AI-virhe (vakaa kirjasto): {e}")
 
         e = discord.Embed(title=f"🎬 {user_name} on livenä!", description=promo_teksti, url=f"https://twitch.tv/{d['user_login']}", color=0x9146FF)
-        e.add_field(name="Peli", value=game, inline=True)
-        e.add_field(name="Striimi", value=title, inline=True)
+        e.add_field(name="Peli", value=d.get('game_name', 'Tuntematon'), inline=True)
         e.set_image(url=d['thumbnail_url'].replace("{width}","1280").replace("{height}","720"))
         await channel.send(content="@everyone", embed=e)
 
-    @app_commands.command(name="striimi_kanava", description="📍 Aseta kanava striimi-ilmoituksille")
-    async def set_notify_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await self.bot.config_col.update_one({"guild_id": interaction.guild_id}, {"$set": {"striimi_ilmoitus_kanava": str(kanava.id)}}, upsert=True)
-        await interaction.response.send_message(f"✅ Ilmoitukset kanavalle: {kanava.mention}")
-
-    twitch_group = app_commands.Group(name="twitch", description="Twitch-seuranta")
-
-    @twitch_group.command(name="testi", description="🧪 Testaa ilmoitusjärjestelmää")
+    @app_commands.command(name="striimi_testi", description="🧪 Testaa ilmoitusta")
     async def twitch_test(self, interaction: discord.Interaction, nimi: str):
         await interaction.response.defer()
-        fake_data = {'user_name': nimi, 'user_login': nimi.lower(), 'title': 'Testistriimi toimii!', 'game_name': 'Testaus', 'thumbnail_url': 'https://static-cdn.jtvnw.net/ttv-static/404_preview-1280x720.jpg'}
+        fake_data = {'user_name': nimi, 'user_login': nimi.lower(), 'game_name': 'Testaus', 'thumbnail_url': 'https://static-cdn.jtvnw.net/ttv-static/404_preview-1280x720.jpg'}
         await self.announce_live(interaction.guild_id, fake_data)
-        await interaction.followup.send("✅ Testi-ilmoitus lähetetty!")
+        await interaction.followup.send("✅ Testattu!")
 
 async def setup(bot):
     await bot.add_cog(Striimit(bot))

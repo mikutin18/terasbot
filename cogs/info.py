@@ -5,7 +5,7 @@ from discord.ext import commands
 class Info(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Kehittäjän ID (Terasmieslive)
+        # Kehittäjän ID (Terasmies100)
         self.owner_id = 1467498145041744165 
 
     @app_commands.command(name="ohje", description="📖 Näytä listaus kaikista 37 komennosta")

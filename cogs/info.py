@@ -1,75 +1,70 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-import time
 
 class Info(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.start_time = time.time()
-        # Sinun User ID:si
-        self.owner_id = 398595888953557002 
+        # Varmista, että tämä on sinun ID-numerosi
+        self.owner_id = 1467498145041744165 
 
-    @app_commands.command(name="ohje", description="📜 Listaus kaikista komennoista")
-    @app_commands.describe(nayta_kaikki="Valitse 'False' luodaksesi julkisen, kiinnitettävän ohjeen ilman salaisia komentoja.")
-    async def help_cmd(self, interaction: discord.Interaction, nayta_kaikki: bool = True):
-        # Tarkistetaan onko käyttäjä omistaja JA haluaako hän nähdä kaiken
-        is_owner_view = (interaction.user.id == self.owner_id) and nayta_kaikki
-        
+    @app_commands.command(name="ohje", description="📖 Näytä listaus kaikista komennoista")
+    async def help_command(self, interaction: discord.Interaction):
+        # --- JULKINEN OHJE (Kaikille näkyvä) ---
         embed = discord.Embed(
-            title="📜 TeräsBot Ohjekirja", 
-            description="Tässä on kooste tärkeimmistä komennoista ryhmittäin:", 
-            color=0x2ecc71 if not is_owner_view else 0xffd700
+            title="TeräsBot - Ohjekirja",
+            description="Tässä on listaus kaikista käytettävissä olevista komennoista kategorioittain.",
+            color=0x2ecc71
         )
+        
+        embed.add_field(name="🛡️ Moderointi", value="`/tyhjenna`, `/banni`, `/potki`, `/jaahy`, `/vankila`, `/wanted`", inline=False)
+        embed.add_field(name="🎶 Musiikki", value="`/soita`, `/pysäytä`, `/liity`", inline=False)
+        embed.add_field(name="🤖 AI & Viihde", value="`/vitsi`, `/ennustus`, `/noppa`, `/tunnustus`, `/kysely`", inline=False)
+        embed.add_field(name="📢 Striimit & Asetukset", value="`/striimi_kanava`, `/twitch lisaa`, `/aseta_tervetuloa`, `/aseta_jasen_rooli`", inline=False)
+        embed.add_field(name="ℹ️ Info", value="`/ping`, `/bot_info`", inline=False)
+        
+        embed.set_footer(text="Käytä /komento suorittaaksesi toiminnon.")
 
-        # LISÄTÄÄN LOGO: Asetetaan botin oma profiilikuva thumbnailiksi
-        if self.bot.user.avatar:
-            embed.set_thumbnail(url=self.bot.user.avatar.url)
-        
-        # --- PERUSKATEGORIAT ---
-        embed.add_field(name="🧠 Tekoäly & Viihde", value="`/vitsi`, `/sää`, `/noppa`", inline=False)
-        embed.add_field(name="🎵 Musiikki", value="`/soita`, `/pysäytä`, `/liity`", inline=False)
-        embed.add_field(name="📺 Striimit", value="`/twitch lisaa`, `/kick lisaa`, `/striimi_kanava`", inline=False)
-        embed.add_field(name="🛡️ Moderointi", value="`/tyhjenna`, `/banni`, `/jaahy`, `/aseta_lokikanava`", inline=False)
-        
-        # --- ADMIN (Tässä on nyt uudet komennot!) ---
-        embed.add_field(
-            name="⚙️ Admin & Asetukset", 
-            value="`/ai_asetukset`, `/aseta_ai_kanava`, `/aseta_tervetuloa_kanava`, `/aseta_jasen_rooli`, `/aseta_striimaaja_rooli`, `/testaa_tervetuloa`, `/force_sync`", 
-            inline=False
-        )
-        
-        # --- SALAISET KOMENNOT (Vain jos omistaja ja valittu True) ---
-        if is_owner_view:
-            embed.add_field(
-                name="🛠️ KEHITTÄJÄTYÖKALUT (Salainen)", 
-                value="`/bot_restart`, `/palvelimet`, `/broadcast`, `/blacklist_lisaa`, `/ping`, `/bot_info`", 
+        # Lähetetään julkinen ohje
+        await interaction.response.send_message(embed=embed)
+
+        # --- SALAINEN KEHITTÄJÄNÄKYMÄ ---
+        if interaction.user.id == self.owner_id:
+            dev_embed = discord.Embed(
+                title="🛠️ KEHITTÄJÄTYÖKALUT (Salainen)",
+                description="Tämä näkymä on aktivoitu vain botin kehittäjälle.",
+                color=0x34495e
+            )
+            dev_embed.add_field(
+                name="Hallinta", 
+                value="`/bot_restart`, `/palvelimet`, `/broadcast`, `/leave_guild` \n`/force_sync`, `/blacklist_lisaa`", 
                 inline=False
             )
-            embed.set_footer(text="💡 Kehittäjänäkymä aktivoitu. Viesti on salainen (ephemeral).")
-            await interaction.response.send_message(embed=embed, ephemeral=True)
-        else:
-            embed.set_footer(text="Vinkki: Kirjoita / ja komennon nimi nähdäksesi tarkemmat ohjeet.")
-            await interaction.response.send_message(embed=embed, ephemeral=False)
+            dev_embed.add_field(
+                name="Tekniset AI-asetukset",
+                value="`/ai_asetukset`, `/aseta_ai_kanava`, `/aseta_paivankysymys`",
+                inline=False
+            )
+            dev_embed.add_field(
+                name="Järjestelmä",
+                value="`/bot_stats`, `/aseta_lokikanava`, `/lokit_tila` ",
+                inline=False
+            )
+            dev_embed.set_footer(text="💡 Kehittäjänäkymä aktivoitu. Viesti on salainen (ephemeral).")
+            
+            # Lähetetään salainen viesti perään (vain kehittäjälle)
+            await interaction.followup.send(embed=dev_embed, ephemeral=True)
 
     @app_commands.command(name="ping", description="🏓 Tarkista botin viive")
     async def ping(self, interaction: discord.Interaction):
-        latenssi = round(self.bot.latency * 1000)
-        await interaction.response.send_message(f"🏓 Pong! Viive: **{latenssi}ms**")
+        await interaction.response.send_message(f"🏓 Pong! Viive: **{round(self.bot.latency * 1000)}ms**")
 
-    @app_commands.command(name="bot_info", description="🤖 Tietoa botin tilasta ja tekniikasta")
-    async def b_info(self, interaction: discord.Interaction):
-        uptime = time.strftime("%Hh %Mm %Ss", time.gmtime(time.time() - self.start_time))
-        
-        embed = discord.Embed(title="🤖 TeräsBot v3.0", color=0x2d55ff)
-        
-        if self.bot.user.avatar:
-            embed.set_thumbnail(url=self.bot.user.avatar.url)
-            
-        embed.add_field(name="Tekniikka", value="Python & Discord.py\nGemini 3 Flash AI", inline=True)
-        embed.add_field(name="Tilastot", value=f"Palvelimia: {len(self.bot.guilds)}\nUptime: {uptime}", inline=True)
-        embed.set_footer(text="Kehittäjä: Teräsmies100| 2026")
-        
+    @app_commands.command(name="bot_info", description="🤖 Tietoa botista")
+    async def bot_info(self, interaction: discord.Interaction):
+        embed = discord.Embed(title="TeräsBot 2026", color=0x3498db)
+        embed.add_field(name="Kehittäjä", value="Terasmieslive", inline=True)
+        embed.add_field(name="Versio", value="2.1.0 (AI Enhanced)", inline=True)
+        embed.set_footer(text="Kiitos kun käytät TeräsBottia!")
         await interaction.response.send_message(embed=embed)
 
 async def setup(bot):

@@ -1,3 +1,4 @@
+google-generativeai
 yt-dlp>=2024.12.06
 discord.py
 motor
@@ -10,5 +11,4 @@ davey
 static-ffmpeg
 feedparser
 aiohttp
-google-genai
 psutil

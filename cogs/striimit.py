@@ -9,32 +9,20 @@ class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.active_streams = {}
-        # Alustetaan AI-client
-        self.ai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+        # PAKOTETAAN v1-rajapinta 404-virheen estämiseksi
+        self.ai_client = genai.Client(
+            api_key=os.getenv("GEMINI_API_KEY"),
+            http_options={'api_version': 'v1'}
+        )
         self.check_loop.start()
 
     def cog_unload(self):
         self.check_loop.cancel()
 
-    # --- APUFUNKTIOT ---
-    async def send_error_to_owner(self, error_msg):
-        """Lähettää virheilmoituksen botin omistajalle DM:nä."""
-        owner_id = os.getenv("OWNER_ID")
-        if owner_id:
-            try:
-                owner = await self.bot.fetch_user(int(owner_id))
-                await owner.send(f"⚠️ **TeräsBot Striimi-virhe:**\n```{error_msg}```")
-            except Exception as e:
-                print(f"❌ Ei voitu lähettää DM:ää: {e}")
-
     async def get_twitch_token(self):
-        """Hakee Twitch API tokenin."""
         c_id = os.getenv("TWITCH_CLIENT_ID") or os.getenv("TWITCH_ID")
         c_sec = os.getenv("TWITCH_CLIENT_SECRET") or os.getenv("TWITCH_SECRET")
-        
-        if not c_id or not c_sec:
-            return None
-
+        if not c_id or not c_sec: return None
         url = f"https://id.twitch.tv/oauth2/token?client_id={c_id}&client_secret={c_sec}&grant_type=client_credentials"
         try:
             async with aiohttp.ClientSession() as s:
@@ -43,8 +31,7 @@ class Striimit(commands.Cog):
                         data = await r.json()
                         return data.get("access_token")
                     return None
-        except:
-            return None
+        except: return None
 
     async def get_announce_channel(self, g_id):
         conf = await self.bot.config_col.find_one({"guild_id": g_id})
@@ -58,13 +45,11 @@ class Striimit(commands.Cog):
             except: return None
         return None
 
-    # --- PÄÄSILMUKKA (Vain tämä hoitaa ilmoitukset -> EI TUPLIA) ---
     @tasks.loop(minutes=1)
     async def check_loop(self):
         try:
             twitch_token = await self.get_twitch_token()
             c_id = os.getenv("TWITCH_CLIENT_ID") or os.getenv("TWITCH_ID")
-            
             if twitch_token and c_id:
                 headers = {"Client-ID": c_id, "Authorization": f"Bearer {twitch_token}"}
                 cursor = self.bot.db["twitch_follows"].find({})
@@ -77,61 +62,36 @@ class Striimit(commands.Cog):
                                 live_data = data.get("data", [])
                                 is_live = len(live_data) > 0
                                 key = f"twitch_{g_id}_{name}"
-                                
-                                # Tarkistetaan onko tila muuttunut livenä olemiseksi
                                 if is_live and self.active_streams.get(key) != "live":
                                     self.active_streams[key] = "live"
                                     await self.announce_live(g_id, live_data[0])
                                 elif not is_live:
                                     self.active_streams[key] = "offline"
         except Exception as e:
-            print(f"Loop-virhe: {e}")
+            print(f"Striimi-loop virhe: {e}")
 
-    # --- ILMOITUKSET ---
     async def announce_live(self, g_id, d):
         ch = await self.get_announce_channel(g_id)
         if not ch: return
-
-        user_name = d['user_name']
-        title = d.get('title', 'Ei otsikkoa')
-        game = d.get('game_name', 'Tuntematon peli')
-        
-        prompt = (
-            f"Luo lyhyt (max 2 lausetta), innostava ja humoristinen Discord-ilmoitus striimaajalle {user_name}. "
-            f"Hän striimaa peliä {game} otsikolla '{title}'. "
-            f"Käytä hymiöitä. Vain suomenkielinen ilmoitusteksti."
-        )
-
+        user_name, title, game = d['user_name'], d.get('title', 'Ei otsikkoa'), d.get('game_name', 'Tuntematon peli')
+        prompt = f"Luo lyhyt, innostava ja humoristinen Discord-ilmoitus striimaajalle {user_name}. Hän striimaa peliä {game} otsikolla '{title}'. Käytä hymiöitä. Vain suomenkielinen ilmoitusteksti."
         try:
-            # Käytetään mallia ilman v1beta-pakotusta (vakaa kutsu)
-            response = self.ai_client.models.generate_content(
-                model="gemini-1.5-flash", 
-                contents=prompt
-            )
+            response = self.ai_client.models.generate_content(model="gemini-1.5-flash", contents=prompt)
             promo_teksti = response.text
         except Exception as e:
-            print(f"❌ AI-virhe: {e}")
-            promo_teksti = f"🔴 {user_name} on nyt livenä! Tule mukaan katsomaan!"
+            print(f"❌ AI-virhe (striimit): {e}")
+            promo_teksti = f"🔴 {user_name} on nyt livenä! Tule mukaan!"
 
-        color = 0x9146FF
-        url = f"https://twitch.tv/{d.get('user_login', user_name)}"
-        
-        e = discord.Embed(title=f"🎬 {user_name} on livenä!", description=promo_teksti, url=url, color=color)
+        e = discord.Embed(title=f"🎬 {user_name} on livenä!", description=promo_teksti, url=f"https://twitch.tv/{d['user_login']}", color=0x9146FF)
         e.add_field(name="Peli", value=game, inline=True)
         e.add_field(name="Striimi", value=title, inline=True)
         e.set_image(url=d['thumbnail_url'].replace("{width}","1280").replace("{height}","720"))
-
         await ch.send(content="@everyone", embed=e)
 
-    # --- KOMENNOT ---
     @app_commands.command(name="striimi_kanava", description="📍 Aseta kanava striimi-ilmoituksille")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_notify_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await self.bot.config_col.update_one(
-            {"guild_id": interaction.guild_id},
-            {"$set": {"striimi_ilmoitus_kanava": str(kanava.id)}},
-            upsert=True
-        )
+        await self.bot.config_col.update_one({"guild_id": interaction.guild_id}, {"$set": {"striimi_ilmoitus_kanava": str(kanava.id)}}, upsert=True)
         await interaction.response.send_message(f"✅ Ilmoitukset kanavalle: {kanava.mention}")
 
     twitch_group = app_commands.Group(name="twitch", description="Twitch-seuranta")
@@ -139,33 +99,14 @@ class Striimit(commands.Cog):
     @twitch_group.command(name="testi", description="🧪 Testaa ilmoitusjärjestelmää")
     async def twitch_test(self, interaction: discord.Interaction, nimi: str):
         await interaction.response.defer()
-        fake_data = {
-            'user_name': nimi, 'user_login': nimi.lower(),
-            'title': 'Testistriimi - Järjestelmä toimii!',
-            'game_name': 'Testaus',
-            'thumbnail_url': 'https://static-cdn.jtvnw.net/ttv-static/404_preview-1280x720.jpg'
-        }
+        fake_data = {'user_name': nimi, 'user_login': nimi.lower(), 'title': 'Testistriimi toimii!', 'game_name': 'Testaus', 'thumbnail_url': 'https://static-cdn.jtvnw.net/ttv-static/404_preview-1280x720.jpg'}
         await self.announce_live(interaction.guild_id, fake_data)
         await interaction.followup.send("✅ Testi-ilmoitus lähetetty!")
 
-    @twitch_group.command(name="lisaa", description="Lisää Twitch-seuranta")
+    @twitch_group.command(name="lisaa", description="Lisää seuranta")
     async def twitch_add(self, interaction: discord.Interaction, nimi: str):
-        await self.bot.db["twitch_follows"].update_one(
-            {"guild_id": interaction.guild_id, "twitch_name": nimi.lower()},
-            {"$set": {"twitch_name": nimi.lower()}}, upsert=True
-        )
+        await self.bot.db["twitch_follows"].update_one({"guild_id": interaction.guild_id, "twitch_name": nimi.lower()}, {"$set": {"twitch_name": nimi.lower()}}, upsert=True)
         await interaction.response.send_message(f"✅ Lisätty: {nimi}")
-
-    @twitch_group.command(name="lista", description="Näytä seurattavat")
-    async def twitch_list(self, interaction: discord.Interaction):
-        cursor = self.bot.db["twitch_follows"].find({"guild_id": interaction.guild_id})
-        nimet = [entry["twitch_name"] async for entry in cursor]
-        await interaction.response.send_message(f"📜 **Seurannassa:** {', '.join(nimet) if nimet else 'Tyhjää.'}")
-
-    @twitch_group.command(name="poista", description="Poista seuranta")
-    async def twitch_remove(self, interaction: discord.Interaction, nimi: str):
-        await self.bot.db["twitch_follows"].delete_one({"guild_id": interaction.guild_id, "twitch_name": nimi.lower()})
-        await interaction.response.send_message(f"🗑️ Poistettu: {nimi}")
 
 async def setup(bot):
     await bot.add_cog(Striimit(bot))

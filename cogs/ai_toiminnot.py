@@ -1,39 +1,33 @@
 import discord
+from discord import app_commands
 from discord.ext import commands, tasks
 import aiohttp
 import os
-from datetime import datetime
 
-class AIToiminnot(commands.Cog):
+class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        self.active_streams = {}
         self.api_key = os.getenv("GEMINI_API_KEY")
-        if not self.daily_loop.is_running():
-            self.daily_loop.start()
+        self.check_loop.start()
 
-    async def hanki_ai_teksti(self, prompt):
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key={self.api_key}"
-        payload = {"contents": [{"parts": [{"text": prompt}]}]}
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(url, json=payload) as resp:
-                    data = await resp.json()
-                    return data['candidates'][0]['content']['parts'][0]['text']
-        except: return None
+    def cog_unload(self):
+        self.check_loop.cancel()
 
-    @tasks.loop(hours=1)
-    async def daily_loop(self):
-        now = datetime.now()
-        cursor = self.bot.config_col.find({"daily_q_channel": {"$exists": True}})
-        async for config in cursor:
-            if now.hour == config.get("daily_q_time", 9):
-                ch_id = config["daily_q_channel"]
-                channel = self.bot.get_channel(ch_id) or await self.bot.fetch_channel(ch_id)
-                if channel:
-                    teksti = await self.hanki_ai_teksti("Keksi hauska päivän kysymys suomeksi.")
-                    if teksti:
-                        embed = discord.Embed(title="🤔 Päivän Kysymys!", description=teksti, color=0x3498db)
-                        await channel.send(embed=embed)
+    # Twitch-logiikka (get_twitch_token ja announce_live kuten aiemmin)
+    # Varmista että announce_live käyttää myös suoraa aiohttp-kutsua!
+
+    @app_commands.command(name="striimi_kanava", description="📍 Aseta ilmoituskanava")
+    async def set_notify_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one({"guild_id": interaction.guild_id}, {"$set": {"striimi_ilmoitus_kanava": str(kanava.id)}}, upsert=True)
+        await interaction.response.send_message(f"✅ Kanava asetettu: {kanava.mention}")
+
+    twitch_group = app_commands.Group(name="twitch", description="Twitch-seuranta")
+
+    @twitch_group.command(name="lisaa", description="Lisää Twitch-seuraaja")
+    async def twitch_add(self, interaction: discord.Interaction, nimi: str):
+        await self.bot.db["twitch_follows"].update_one({"guild_id": interaction.guild_id, "twitch_name": nimi.lower()}, {"$set": {"twitch_name": nimi.lower()}}, upsert=True)
+        await interaction.response.send_message(f"✅ Lisätty seurantaan: {nimi}")
 
 async def setup(bot):
-    await bot.add_cog(AIToiminnot(bot))
+    await bot.add_cog(Striimit(bot))

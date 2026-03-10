@@ -21,11 +21,10 @@ class Info(commands.Cog):
         embed.add_field(name="🎶 Musiikki", value="`/soita`, `/pysäytä`, `/liity`", inline=False)
         embed.add_field(name="🤖 AI & Viihde", value="`/vitsi`, `/ennustus`, `/noppa`, `/tunnustus`, `/kysely`", inline=False)
         embed.add_field(name="📢 Striimit & Asetukset", value="`/striimi_kanava`, `/twitch lisaa`, `/aseta_tervetuloa`, `/aseta_jasen_rooli`", inline=False)
-        embed.add_field(name="ℹ️ Info", value="`/ping`, `/bot_info`", inline=False)
+        embed.add_field(name="ℹ️ Info", value="`/ping`, `/tietoa` (entinen bot_info)", inline=False)
         
         embed.set_footer(text="Käytä /komento suorittaaksesi toiminnon.")
 
-        # Lähetetään julkinen ohje
         await interaction.response.send_message(embed=embed)
 
         # --- SALAINEN KEHITTÄJÄNÄKYMÄ ---
@@ -37,7 +36,7 @@ class Info(commands.Cog):
             )
             dev_embed.add_field(
                 name="Hallinta", 
-                value="`/bot_restart`, `/palvelimet`, `/broadcast`, `/leave_guild` \n`/force_sync`, `/blacklist_lisaa`", 
+                value="`/reboot`, `/palvelimet`, `/broadcast`, `/leave_guild` \n`/force_sync`, `/blacklist_lisaa`", 
                 inline=False
             )
             dev_embed.add_field(
@@ -47,20 +46,19 @@ class Info(commands.Cog):
             )
             dev_embed.add_field(
                 name="Järjestelmä",
-                value="`/bot_stats`, `/aseta_lokikanava`, `/lokit_tila` ",
+                value="`/statsit`, `/aseta_lokikanava`, `/lokit_tila` ",
                 inline=False
             )
             dev_embed.set_footer(text="💡 Kehittäjänäkymä aktivoitu. Viesti on salainen (ephemeral).")
             
-            # Lähetetään salainen viesti perään (vain kehittäjälle)
             await interaction.followup.send(embed=dev_embed, ephemeral=True)
 
     @app_commands.command(name="ping", description="🏓 Tarkista botin viive")
     async def ping(self, interaction: discord.Interaction):
         await interaction.response.send_message(f"🏓 Pong! Viive: **{round(self.bot.latency * 1000)}ms**")
 
-    @app_commands.command(name="bot_info", description="🤖 Tietoa botista")
-    async def bot_info(self, interaction: discord.Interaction):
+    @app_commands.command(name="tietoa", description="🤖 Tietoa botista")
+    async def bot_info_fixed(self, interaction: discord.Interaction):
         embed = discord.Embed(title="TeräsBot 2026", color=0x3498db)
         embed.add_field(name="Kehittäjä", value="Terasmieslive", inline=True)
         embed.add_field(name="Versio", value="2.1.0 (AI Enhanced)", inline=True)

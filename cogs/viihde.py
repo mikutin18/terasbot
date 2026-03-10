@@ -20,7 +20,8 @@ class Viihde(commands.Cog):
                     if resp.status == 200:
                         data = await resp.json()
                         return data['candidates'][0]['content']['parts'][0]['text']
-        except: return None
+        except: 
+            return None
 
     @app_commands.command(name="vitsi", description="🤣 TeräsBotin AI-vitsi")
     async def kerro_vitsi(self, interaction: discord.Interaction):
@@ -36,6 +37,11 @@ class Viihde(commands.Cog):
         vastaus = await self.hanki_ai_vastaus(prompt)
         embed = discord.Embed(title="🔮 Kristallipallo", description=vastaus or "Sumuista on...", color=0x9b59b6)
         await interaction.followup.send(embed=embed)
+
+    @app_commands.command(name="noppa", description="🎲 Heitä noppaa (1-6)")
+    async def roll_dice(self, interaction: discord.Interaction):
+        tulos = random.randint(1, 6)
+        await interaction.response.send_message(f"🎲 Noppa heitti: **{tulos}**")
 
 async def setup(bot):
     await bot.add_cog(Viihde(bot))

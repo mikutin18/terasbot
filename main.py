@@ -15,30 +15,29 @@ class TerasBot(commands.Bot):
         intents = discord.Intents.default()
         intents.members = True
         intents.message_content = True
-        intents.presences = True
-
         super().__init__(command_prefix="!", intents=intents, help_command=None)
 
     async def setup_hook(self):
+        # Yhdistetään tietokantaan (tarvitaan asetuksille)
         mongo_uri = os.getenv("MONGO_URL") or os.getenv("MONGODB_URI")
         self.db_client = AsyncIOMotorClient(mongo_uri)
         self.db = self.db_client["terasbot_db"]
-        self.config_col = self.db["config"]
 
+        # LADATAAN KAIKKI COGS-TIEDOSTOT AUTOMAATTISESTI
         for filename in os.listdir('./cogs'):
             if filename.endswith('.py') and not filename.startswith('__'):
                 try:
                     await self.load_extension(f"cogs.{filename[:-3]}")
-                    logger.info(f"✅ Moduuli ladattu: {filename}")
+                    logger.info(f"✅ Ladattu: {filename}")
                 except Exception as e:
                     logger.error(f"❌ Virhe moduulissa {filename}: {e}")
 
     async def on_ready(self):
         await self.change_presence(activity=discord.Game(name="/ohje | 2026"))
-        print("🔄 Synkronoidaan slash-komentoja...")
-        synced = await self.tree.sync()
-        logger.info(f"✅ Synkronoitu {len(synced)} Slash-komentoa.")
         print(f"🤖 {self.user} ON LIVENÄ!")
+        # Pakotetaan synkronointi käynnistyksessä
+        synced = await self.tree.sync()
+        print(f"🔄 Synkronoitu {len(synced)} komentoa.")
 
 async def main():
     token = os.getenv("TOKEN")

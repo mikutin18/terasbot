@@ -10,9 +10,8 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('terasbot')
 
-# --- MÄÄRITÄ TÄHÄN PALVELIMESI ID ---
-# (Kopioi se klikkaamalla palvelimen nimeä oikealla ja "Kopioi ID")
-TEST_GUILD_ID = 1022550705619337256 # VAIHDA TÄMÄ
+# ⚠️ LAITA TÄHÄN PALVELIMEN ID (Klikkaa palvelimen nimeä -> Kopioi ID)
+TEST_GUILD_ID = 1022550705619337256
 
 class TerasBot(commands.Bot):
     def __init__(self):
@@ -41,10 +40,8 @@ class TerasBot(commands.Bot):
         await self.change_presence(activity=discord.Game(name="/ohje | 2026"))
         print(f"🤖 {self.user} ON LIVENÄ!")
         
-        # --- TÄMÄ PAKOTTAA KOMENNOT HETI NÄKYVIIN ---
         try:
             guild = discord.Object(id=TEST_GUILD_ID)
-            # Kopioidaan kaikki globaalit komennot tälle yhdelle palvelimelle
             self.tree.copy_global_to(guild=guild)
             synced = await self.tree.sync(guild=guild)
             print(f"⚡ PIKASYNRONTI VALMIS: {len(synced)} komentoa näkyy nyt palvelimellasi!")

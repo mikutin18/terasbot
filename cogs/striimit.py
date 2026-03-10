@@ -9,7 +9,7 @@ class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.active_streams = {}
-        # Alustetaan AI-client ilmoituksia varten
+        # Alustetaan AI-client
         self.ai_client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         self.check_loop.start()
 
@@ -25,13 +25,19 @@ class Striimit(commands.Cog):
                 owner = await self.bot.fetch_user(int(owner_id))
                 await owner.send(f"⚠️ **TeräsBot Striimi-virhe:**\n```{error_msg}```")
             except Exception as e:
-                print(f"❌ Ei voitu lähettää DM:ää omistajalle: {e}")
+                print(f"❌ Ei voitu lähettää DM:ää: {e}")
 
     async def get_twitch_token(self):
+        """Hakee Twitch API tokenin. Tukee molempia nimivaihtoehtoja Railwaysta."""
+        c_id = os.getenv("TWITCH_CLIENT_ID") or os.getenv("TWITCH_ID")
+        c_sec = os.getenv("TWITCH_CLIENT_SECRET") or os.getenv("TWITCH_SECRET")
+        
+        if not c_id or not c_sec:
+            print("❌ Twitch API-avaimet puuttuvat!")
+            return None
+
+        url = f"https://id.twitch.tv/oauth2/token?client_id={c_id}&client_secret={c_sec}&grant_type=client_credentials"
         try:
-            c_id = os.getenv("TWITCH_CLIENT_ID")
-            c_sec = os.getenv("TWITCH_CLIENT_SECRET")
-            url = f"https://id.twitch.tv/oauth2/token?client_id={c_id}&client_secret={c_sec}&grant_type=client_credentials"
             async with aiohttp.ClientSession() as s:
                 async with s.post(url) as r:
                     if r.status == 200:
@@ -47,16 +53,13 @@ class Striimit(commands.Cog):
     async def get_announce_channel(self, g_id):
         conf = await self.bot.config_col.find_one({"guild_id": g_id})
         if not conf: return None
-        
         ch_id = conf.get("striimi_ilmoitus_kanava")
         if ch_id:
             try:
                 channel = self.bot.get_channel(int(ch_id))
-                if not channel:
-                    channel = await self.bot.fetch_channel(int(ch_id))
+                if not channel: channel = await self.bot.fetch_channel(int(ch_id))
                 return channel
-            except:
-                return None
+            except: return None
         return None
 
     # --- AUTOMAATIO ---
@@ -74,7 +77,6 @@ class Striimit(commands.Cog):
     async def check_and_add_streaming_member(self, member):
         if member.bot or not member.guild: return
         if not any(r.name == "Striimaaja" for r in member.roles): return
-
         for activity in member.activities:
             if isinstance(activity, discord.Streaming):
                 if activity.platform and activity.platform.lower() == "twitch":
@@ -90,8 +92,10 @@ class Striimit(commands.Cog):
     async def check_loop(self):
         try:
             twitch_token = await self.get_twitch_token()
-            if twitch_token:
-                headers = {"Client-ID": os.getenv("TWITCH_CLIENT_ID"), "Authorization": f"Bearer {twitch_token}"}
+            c_id = os.getenv("TWITCH_CLIENT_ID") or os.getenv("TWITCH_ID")
+            
+            if twitch_token and c_id:
+                headers = {"Client-ID": c_id, "Authorization": f"Bearer {twitch_token}"}
                 cursor = self.bot.db["twitch_follows"].find({})
                 async with aiohttp.ClientSession() as s:
                     async for entry in cursor:
@@ -108,30 +112,8 @@ class Striimit(commands.Cog):
                                     await self.announce_live(g_id, live_data[0], "twitch")
                                 elif not is_live:
                                     self.active_streams[key] = "offline"
-                            elif r.status == 401:
-                                await self.send_error_to_owner("Twitch API 401: Token vanhentunut.")
-
-            # KICK TARKISTUS
-            kick_cursor = self.bot.db["kick_follows"].find({})
-            async with aiohttp.ClientSession() as s:
-                async for entry in kick_cursor:
-                    name, g_id = entry["kick_name"], entry["guild_id"]
-                    async with s.get(f"https://kick.com/api/v1/channels/{name}", headers={"User-Agent": "Mozilla/5.0"}) as r:
-                        if r.status == 200:
-                            data = await r.json()
-                            live_data = data.get("livestream")
-                            is_live = live_data is not None
-                            key = f"kick_{g_id}_{name}"
-                            
-                            if is_live and self.active_streams.get(key) != "live":
-                                self.active_streams[key] = "live"
-                                await self.announce_live(g_id, data, "kick")
-                            elif not is_live:
-                                self.active_streams[key] = "offline"
         except Exception as e:
-            print(f"Loop virhe: {e}")
-            # Emme lähetä DM:ää jokaisesta loop-virheestä spämmimisen välttämiseksi, 
-            # ellet halua lisätä sitä tästä.
+            print(f"Loop-virhe: {e}")
 
     # --- ILMOITUKSET ---
     async def announce_live(self, g_id, d, platform):
@@ -139,8 +121,8 @@ class Striimit(commands.Cog):
         if not ch: return
 
         user_name = d['user_name'] if platform == "twitch" else d['user']['username']
-        title = d.get('title', 'Ei otsikkoa') if platform == "twitch" else d['livestream'].get('session_title', 'Ei otsikkoa')
-        game = d.get('game_name', 'Tuntematon peli') if platform == "twitch" else d.get('category', {}).get('name', 'Joku peli')
+        title = d.get('title', 'Ei otsikkoa')
+        game = d.get('game_name', 'Tuntematon peli')
         
         prompt = (
             f"Luo lyhyt (max 2 lausetta), innostava ja hieman humoristinen Discord-ilmoitus striimaajalle {user_name}. "
@@ -149,23 +131,23 @@ class Striimit(commands.Cog):
         )
 
         try:
-            response = self.ai_client.models.generate_content(model="gemini-1.5-flash", contents=prompt)
+            # Käytetään vakaata kutsua
+            response = self.ai_client.models.generate_content(
+                model="gemini-1.5-flash", 
+                contents=prompt
+            )
             promo_teksti = response.text
         except Exception as e:
             print(f"❌ AI-virhe: {e}")
             promo_teksti = f"🔴 {user_name} hyppäsi juuri livenä! Tule mukaan!"
 
-        color = 0x9146FF if platform == "twitch" else 0x53FC18
-        url = f"https://twitch.tv/{d.get('user_login', user_name)}" if platform == "twitch" else f"https://kick.com/{d.get('slug', user_name)}"
+        color = 0x9146FF
+        url = f"https://twitch.tv/{d.get('user_login', user_name)}"
         
         e = discord.Embed(title=f"🎬 {user_name} on livenä!", description=promo_teksti, url=url, color=color)
         e.add_field(name="Peli", value=game, inline=True)
         e.add_field(name="Striimi", value=title, inline=True)
-
-        if platform == "twitch":
-            e.set_image(url=d['thumbnail_url'].replace("{width}","1280").replace("{height}","720"))
-        elif d.get('livestream') and d['livestream'].get('thumbnail'):
-            e.set_image(url=d['livestream']['thumbnail']['url'])
+        e.set_image(url=d['thumbnail_url'].replace("{width}","1280").replace("{height}","720"))
 
         await ch.send(content="@everyone", embed=e)
 

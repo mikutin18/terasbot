@@ -1,7 +1,7 @@
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-from google import genai
+import google.generativeai as palautus_ai
 import os
 import random
 from datetime import datetime
@@ -9,7 +9,8 @@ from datetime import datetime
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+        palautus_ai.configure(api_key=os.getenv("GEMINI_API_KEY"))
+        self.model = palautus_ai.GenerativeModel('gemini-1.5-flash')
         if not self.daily_loop.is_running():
             self.daily_loop.start()
 
@@ -21,27 +22,16 @@ class AIToiminnot(commands.Cog):
         now = datetime.now()
         cursor = self.bot.config_col.find({"daily_q_channel": {"$exists": True}})
         async for config in cursor:
-            target_hour = config.get("daily_q_time", 9)
-            if now.hour == target_hour:
+            if now.hour == config.get("daily_q_time", 9):
                 ch_id = config["daily_q_channel"]
                 try:
                     channel = self.bot.get_channel(ch_id) or await self.bot.fetch_channel(ch_id)
                     if channel:
-                        prompt = "Keksi yksi hauska kysymys suomeksi Discord-yhteisölle. Vain kysymys."
-                        
-                        try:
-                            # Kokeillaan experimental-nimeä
-                            response = self.client.models.generate_content(model="gemini-2.0-flash-exp", contents=prompt)
-                            teksti = response.text
-                        except:
-                            # Fallback 1.5 malliin
-                            response = self.client.models.generate_content(model="gemini-1.5-flash", contents=prompt)
-                            teksti = response.text
-                            
-                        embed = discord.Embed(title="🤔 Päivän Kysymys!", description=teksti, color=0x3498db)
+                        response = self.model.generate_content("Keksi yksi hauska suomenkielinen kysymys Discordiin.")
+                        embed = discord.Embed(title="🤔 Päivän Kysymys!", description=response.text, color=0x3498db)
                         await channel.send(embed=embed)
                 except Exception as e:
-                    print(f"❌ AI-automaatiovirhe: {e}")
+                    print(f"❌ AI-loop virhe: {e}")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

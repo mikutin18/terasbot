@@ -1,0 +1,21 @@
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+class Tiketit(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+
+    @app_commands.command(name="tikettipaneeli", description="Luo napin tikettien avaamiseen")
+    async def ticket_panel(self, interaction: discord.Interaction):
+        if not interaction.user.guild_permissions.administrator:
+            return await interaction.response.send_message("Vain adminit!", ephemeral=True)
+            
+        embed = discord.Embed(title="Tarvitsetko apua?", description="Paina alla olevaa nappia avataksesi tiketin.", color=0x3498db)
+        view = discord.ui.View()
+        button = discord.ui.Button(label="Avaa Tiketti", style=discord.ButtonStyle.primary, custom_id="open_ticket")
+        view.add_item(button)
+        await interaction.response.send_message(embed=embed, view=view)
+
+async def setup(bot):
+    await bot.add_cog(Tiketit(bot))

@@ -8,7 +8,7 @@ class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         # Sinun Discord ID:si
-        self.owner_id = 98595888953557002
+        self.owner_id = 398595888953557002
 
     # 1. Komentojen synkronointi (TÄRKEIN)
     @app_commands.command(name="synkkaa", description="🔄 Pakota slash-komentojen päivitys (Vain omistaja)")
@@ -60,3 +60,4 @@ class Admin(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Admin(bot))
+

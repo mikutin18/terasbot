@@ -8,13 +8,12 @@ from typing import Literal
 class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Käytetään ensisijaisesti sovelluksen omistaja-tietoa, 
-        # mutta pidetään ID-varalla, jos haluat kovakoodata sen
-        self.owner_id = 398595888953557002
+        # Haetaan omistaja-ID Railwayn muuttujista tai käytetään oletusta
+        self.owner_id = int(os.getenv("OWNER_ID", 398595888953557002))
 
     async def cog_check(self, ctx: commands.Context):
-        """Suojaa kaikki tämän Cogin perinteiset komennot."""
-        return await self.bot.is_owner(ctx.author)
+        """Suojaa perinteiset !-komennot."""
+        return ctx.author.id == self.owner_id
 
     def is_dev(self, interaction: discord.Interaction) -> bool:
         """Slash-komentojen oikeustarkistus."""
@@ -31,12 +30,10 @@ class Admin(commands.Cog):
         
         try:
             if scope == "guild":
-                # Kopioidaan globaalit komennot tälle palvelimelle ja synkronoidaan
                 self.bot.tree.copy_global_to(guild=interaction.guild)
                 synced = await self.bot.tree.sync(guild=interaction.guild)
                 msg = f"✅ Synkronoitu `{len(synced)}` komentoa tälle palvelimelle. (Välitön)"
             else:
-                # Globaali synkronointi (kaikki palvelimet)
                 synced = await self.bot.tree.sync()
                 msg = f"✅ Synkronoitu `{len(synced)}` komentoa globaalisti. (Viive 0-60min)"
             
@@ -53,10 +50,10 @@ class Admin(commands.Cog):
     async def reboot(self, interaction: discord.Interaction):
         if not self.is_dev(interaction): return
         await interaction.response.send_message("🚀 TeräsBot käynnistyy uudelleen...", ephemeral=True)
-        # Suljetaan db-yhteys siististi jos main.py:ssä on close-metodi
         if hasattr(self.bot, 'close'):
             await self.bot.close()
-        os.execv(sys.executable, ['python'] + sys.argv)
+        # Railway käynnistää botin automaattisesti uudelleen, kun prosessi päättyy
+        sys.exit(0) 
 
     @app_commands.command(name="testaa_virhe", description="⚠️ Testaa virhelokin toiminta")
     async def test_error(self, interaction: discord.Interaction):
@@ -91,7 +88,7 @@ class Admin(commands.Cog):
         embed = discord.Embed(title="Botin palvelimet", description=guilds[:3500] if guilds else "Ei palvelimia.", color=0x3498db)
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
-    # --- BLACKLIST (Tietokanta) ---
+    # --- TIETOKANTA (Blacklist) ---
     @app_commands.command(name="estä_kayttaja", description="🚫 Estä käyttäjää käyttämästä bottia")
     async def blacklist_add(self, interaction: discord.Interaction, kayttaja: discord.User, syy: str = "Ei määritelty"):
         if not self.is_dev(interaction): return
@@ -123,7 +120,6 @@ class Admin(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         onnistui = 0
         for g in self.bot.guilds:
-            # Etsitään sopiva kanava lähetykseen
             c = g.system_channel or next((x for x in g.text_channels if x.permissions_for(g.me).send_messages), None)
             if c: 
                 try: 

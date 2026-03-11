@@ -35,13 +35,24 @@ class TeräsBot(commands.Bot):
     async def on_ready(self):
         print(f"🚀 {self.user} on livenä")
         
-        # SUOSITUS: Tehdään yksi puhdas globaali synkronointi (poista/kommentoi tämä yhden ajon jälkeen)
-        # await self.tree.sync()
-        # print("✅ Globaali synkronointi suoritettu.")
+        # --- PUHDISTUSOPERAATIO ---
+        # Tämä koodi tyhjentää palvelimen omat komennot (tuplat)
+        try:
+            guild_id = 1474829281850032189 # Sinun palvelimesi ID
+            guild = discord.Object(id=guild_id)
+            
+            # Tyhjennetään palvelimen lista ja synkronoidaan se tyhjäksi
+            self.tree.clear_commands(guild=guild)
+            await self.tree.sync(guild=guild)
+            
+            print(f"🧹 Tuplat siivottu palvelimelta {guild_id}!")
+            print("💡 Muista painaa Ctrl + R Discordissa, jos tuplat näkyvät vielä.")
+        except Exception as e:
+            print(f"⚠️ Siivous epäonnistui: {e}")
+        # --------------------------
 
-    # Korjattu Blacklist-tarkistus
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if self.db is None: # TÄMÄ ON KORJATTU KOHTA
+        if self.db is None:
             return True
 
         blacklist = await self.db.blacklist.find_one({"_id": interaction.user.id})

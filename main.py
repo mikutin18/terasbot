@@ -23,7 +23,7 @@ class TeräsBot(commands.Bot):
             self.config_col = self.db["config"]
             print("✅ MongoDB yhteys alustettu.")
 
-        # Ladataan moduulit
+        # Ladataan moduulit automaattisesti cogs-kansiosta
         for filename in os.listdir("./cogs"):
             if filename.endswith(".py"):
                 try:
@@ -34,24 +34,11 @@ class TeräsBot(commands.Bot):
 
     async def on_ready(self):
         print(f"🚀 {self.user} on livenä")
-        
-        # --- PUHDISTUSOPERAATIO ---
-        # Tämä koodi tyhjentää palvelimen omat komennot (tuplat)
-        try:
-            guild_id = 1474829281850032189 # Sinun palvelimesi ID
-            guild = discord.Object(id=guild_id)
-            
-            # Tyhjennetään palvelimen lista ja synkronoidaan se tyhjäksi
-            self.tree.clear_commands(guild=guild)
-            await self.tree.sync(guild=guild)
-            
-            print(f"🧹 Tuplat siivottu palvelimelta {guild_id}!")
-            print("💡 Muista painaa Ctrl + R Discordissa, jos tuplat näkyvät vielä.")
-        except Exception as e:
-            print(f"⚠️ Siivous epäonnistui: {e}")
-        # --------------------------
+        # Globaali synkronointi on jo tehty, joten emme aja sitä tässä automaattisesti
+        # näin vältämme tuplakomentojen syntymisen uudelleen.
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        # Tarkistetaan onko käyttäjä blacklistillä ennen komennon suorittamista
         if self.db is None:
             return True
 

@@ -53,12 +53,10 @@ class TerasBot(commands.Bot):
         # 2. Virheen käsittelijän asetus
         self.tree.on_error = self.on_app_command_error
 
-        # 3. GLOBAALI BLACKLIST-TARKISTUS
-        # Tämä estää estettyjä käyttäjiä käyttämästä mitään slash-komentoja
-        @self.tree.interaction_check
-        async def blacklist_check(interaction: discord.Interaction):
+        # 3. GLOBAALI BLACKLIST-TARKISTUS (KORJATTU VERSIO)
+        async def global_blacklist_check(interaction: discord.Interaction) -> bool:
             if not self.db:
-                return True # Jos DB ei toimi, sallitaan käyttö
+                return True
             
             blacklisted = await self.db.blacklist.find_one({"_id": interaction.user.id})
             if blacklisted:
@@ -68,6 +66,9 @@ class TerasBot(commands.Bot):
                 )
                 return False
             return True
+
+        # Asetetaan tarkistus suoraan treehen
+        self.tree.interaction_check = global_blacklist_check
         
         # 4. Laajennusten (Cogs) lataus
         cogs_dir = os.path.join(os.path.dirname(__file__), 'cogs')

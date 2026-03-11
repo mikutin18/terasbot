@@ -34,7 +34,7 @@ class TerasBot(commands.Bot):
         self.db_client = None
         self.db = None
         self.config_col = None
-        self._synced = False # Estää moninkertaisen synkronoinnin
+        self._synced = False 
 
     async def setup_hook(self):
         # 1. Tietokantayhteys
@@ -48,12 +48,28 @@ class TerasBot(commands.Bot):
             except Exception as e:
                 logger.error(f"❌ MongoDB virhe: {e}")
         else:
-            logger.warning("⚠️ MONGO_URL puuttuu .env-tiedostosta.")
+            logger.warning("⚠️ MONGO_URL puuttuu Railwayn muuttujista.")
         
         # 2. Virheen käsittelijän asetus
         self.tree.on_error = self.on_app_command_error
+
+        # 3. GLOBAALI BLACKLIST-TARKISTUS
+        # Tämä estää estettyjä käyttäjiä käyttämästä mitään slash-komentoja
+        @self.tree.interaction_check
+        async def blacklist_check(interaction: discord.Interaction):
+            if not self.db:
+                return True # Jos DB ei toimi, sallitaan käyttö
+            
+            blacklisted = await self.db.blacklist.find_one({"_id": interaction.user.id})
+            if blacklisted:
+                await interaction.response.send_message(
+                    f"🚫 Sinut on estetty käyttämästä tätä bottia.\nSyy: `{blacklisted.get('syy', 'Ei ilmoitettu')}`", 
+                    ephemeral=True
+                )
+                return False
+            return True
         
-        # 3. Laajennusten (Cogs) lataus
+        # 4. Laajennusten (Cogs) lataus
         cogs_dir = os.path.join(os.path.dirname(__file__), 'cogs')
         if os.path.exists(cogs_dir):
             for filename in os.listdir(cogs_dir):
@@ -69,12 +85,23 @@ class TerasBot(commands.Bot):
     async def on_ready(self):
         logger.info(f"🚀 {self.user} on livenä (ID: {self.user.id})")
         
-        # Synkronoidaan komennot vain kerran käynnistyksen yhteydessä
+        # Kehityspalvelimen ID Railwaysta
+        dev_guild_id = os.getenv("DEV_GUILD_ID")
+
         if not self._synced:
             try:
-                synced = await self.tree.sync()
+                if dev_guild_id:
+                    # Synkronoidaan vain testipalvelimelle (VÄLITÖN)
+                    guild = discord.Object(id=int(dev_guild_id))
+                    self.tree.copy_global_to(guild=guild)
+                    synced = await self.tree.sync(guild=guild)
+                    logger.info(f"⚡ Kehitystila: Synkronoitu {len(synced)} komentoa palvelimelle {dev_guild_id}")
+                else:
+                    # Globaali synkronointi
+                    synced = await self.tree.sync()
+                    logger.info(f"🌍 Globaali tila: Synkronoitu {len(synced)} slash-komentoa.")
+                
                 self._synced = True
-                logger.info(f"🔄 Synkronoitu globaalisti: {len(synced)} slash-komentoa.")
             except Exception as e:
                 logger.error(f"❌ Synkronointivirhe: {e}")
 
@@ -87,18 +114,19 @@ class TerasBot(commands.Bot):
         await super().close()
 
     async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        # 1. Tarkistetaan onko kyseessä käyttäjän oikeusvirhe (ei tarvitse täyttä lokitusta)
+        # Ohitetaan virheilmoitus, jos kyseessä on blacklist-esto
+        if isinstance(error, app_commands.CheckFailure):
+            return 
+
         if isinstance(error, app_commands.MissingPermissions):
             return await interaction.response.send_message(
                 f"❌ Sinulta puuttuu oikeudet: `{', '.join(error.missing_permissions)}`", 
                 ephemeral=True
             )
 
-        # 2. Muut virheet: Generoidaan traceback
         orig_error = getattr(error, 'original', error)
         error_traceback = "".join(traceback.format_exception(type(orig_error), orig_error, orig_error.__traceback__))
         
-        # Lokikanavan ID ympäristömuuttujasta
         log_channel_id = int(os.getenv("ADMIN_LOG_ID", 0))
         
         embed = discord.Embed(
@@ -109,11 +137,9 @@ class TerasBot(commands.Bot):
         embed.add_field(name="Komento", value=f"/{interaction.command.name if interaction.command else 'Tuntematon'}", inline=True)
         embed.add_field(name="Käyttäjä", value=f"{interaction.user} (`{interaction.user.id}`)", inline=True)
         
-        # Rajoitetaan pituus Discordin rajoihin
         clean_traceback = error_traceback[:1000] 
         embed.description = f"**Virheviesti:**\n```python\n{clean_traceback}\n```"
 
-        # Lähetetään loki ylläpidolle
         if log_channel_id != 0:
             try:
                 channel = self.get_channel(log_channel_id) or await self.fetch_channel(log_channel_id)
@@ -122,20 +148,19 @@ class TerasBot(commands.Bot):
             except Exception as e:
                 logger.error(f"❌ Lokiviestin lähetys epäonnistui: {e}")
 
-        # Vastataan käyttäjälle
         error_user_msg = "❌ Komennon suorituksessa tapahtui odottamaton virhe. Raportti on lähetetty ylläpidolle."
         try:
-            if interaction.response.is_done():
-                await interaction.followup.send(error_user_msg, ephemeral=True)
-            else:
+            if not interaction.response.is_done():
                 await interaction.response.send_message(error_user_msg, ephemeral=True)
+            else:
+                await interaction.followup.send(error_user_msg, ephemeral=True)
         except Exception:
             pass
 
 # 3. KÄYNNISTYS
 async def main():
     bot = TerasBot()
-    token = os.getenv("DISCORD_TOKEN")
+    token = os.getenv("DISCORD_TOKEN") or os.getenv("TOKEN")
     
     if not token:
         logger.critical("❌ DISCORD_TOKEN puuttuu! Botti ei voi käynnistyä.")
@@ -148,5 +173,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        # Tulee tänne kun painat Ctrl+C
         pass

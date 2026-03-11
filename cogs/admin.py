@@ -7,47 +7,40 @@ import os
 class Admin(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # ⚠️ LAITA TÄHÄN OMA KÄYTTÄJÄ-ID
-        self.owner_id = 398595888953557002
+        self.owner_id = 398595888953557002 # ⚠️ OMA ID TÄHÄN
 
-    @app_commands.command(name="ping", description="🏓 Tarkista botin viive")
+    # --- STATUS ---
+    @app_commands.command(name="ping", description="🏓 Tarkista viive")
     async def ping(self, interaction: discord.Interaction):
-        viive = round(self.bot.latency * 1000)
-        await interaction.response.send_message(f"🏓 Pong! Viive: {viive}ms", ephemeral=True)
+        await interaction.response.send_message(f"🏓 Pong! Viive: {round(self.bot.latency * 1000)}ms", ephemeral=True)
 
+    @app_commands.command(name="statsit", description="📊 Botin tekniset tiedot")
+    async def statsit(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id: return
+        p = len(self.bot.guilds)
+        k = sum(g.member_count for g in self.bot.guilds)
+        await interaction.response.send_message(f"📊 **TeräsBot Stats:**\nPalvelimia: {p}\nKäyttäjiä: {k}", ephemeral=True)
+
+    # --- HALLINTA ---
     @app_commands.command(name="reboot", description="🔌 Käynnistä botti uudelleen")
     async def reboot(self, interaction: discord.Interaction):
-        if interaction.user.id != self.owner_id:
-            return await interaction.response.send_message("❌ Ei oikeuksia.", ephemeral=True)
+        if interaction.user.id != self.owner_id: return
         await interaction.response.send_message("🚀 Käynnistetään uudelleen...", ephemeral=True)
         os.execv(sys.executable, ['python'] + sys.argv)
 
-    @app_commands.command(name="synkkaa", description="🔄 Pakota komentojen päivitys")
-    async def synkkaa(self, interaction: discord.Interaction):
-        if interaction.user.id != self.owner_id:
-            return await interaction.response.send_message("❌ Ei oikeuksia.", ephemeral=True)
-        await interaction.response.defer(ephemeral=True)
-        synced = await self.bot.tree.sync()
-        await interaction.followup.send(f"✅ Synkronoitu {len(synced)} komentoa globaalisti!")
+    @app_commands.command(name="palvelimet", description="📜 Listaa palvelimet")
+    async def palvelimet(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id: return
+        lista = "\n".join([f"• {g.name} ({g.id})" for g in self.bot.guilds])
+        await interaction.response.send_message(f"**Palvelimet:**\n{lista[:1900]}", ephemeral=True)
 
-    @app_commands.command(name="statsit", description="📊 Botin tekniset tiedot")
-    async def stats(self, interaction: discord.Interaction):
-        if interaction.user.id != self.owner_id:
-            return await interaction.response.send_message("❌ Ei oikeuksia.", ephemeral=True)
-        palvelimet = len(self.bot.guilds)
-        kayttajat = sum(g.member_count for g in self.bot.guilds)
-        await interaction.response.send_message(f"📊 **TeräsBot Stats:**\nPalvelimia: {palvelimet}\nKäyttäjiä: {kayttajat}", ephemeral=True)
-
-    @app_commands.command(name="reload", description="🔄 Päivitä moduuli")
-    async def reload(self, interaction: discord.Interaction, moduuli: str):
-        if interaction.user.id != self.owner_id:
-            return await interaction.response.send_message("❌ Ei oikeuksia.", ephemeral=True)
-        try:
-            await self.bot.reload_extension(f"cogs.{moduuli}")
-            await interaction.response.send_message(f"✅ Moduuli `{moduuli}` ladattu uudelleen!", ephemeral=True)
-        except Exception as e:
-            await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
+    @app_commands.command(name="broadcast", description="📢 Viesti kaikille palvelimille")
+    async def broadcast(self, interaction: discord.Interaction, viesti: str):
+        if interaction.user.id != self.owner_id: return
+        await interaction.response.send_message("Lähetetään...", ephemeral=True)
+        for g in self.bot.guilds:
+            c = g.system_channel or next((x for x in g.text_channels if x.permissions_for(g.me).send_messages), None)
+            if c: await c.send(f"📢 **TIEDOTE:**\n{viesti}")
 
 async def setup(bot):
     await bot.add_cog(Admin(bot))
-

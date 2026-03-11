@@ -1,59 +1,99 @@
 import discord
-from discord.ext import commands
 from discord import app_commands
+from discord.ext import commands
+import sys
 import os
-import asyncio
-from motor.motor_asyncio import AsyncIOMotorClient
-import logging
-from dotenv import load_dotenv
-import traceback
 
-# Ladataan ympäristömuuttujat ja asetetaan lokitus
-load_dotenv()
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger('terasbot')
+class Admin(commands.Cog):
+    def __init__(self, bot):
+        self.bot = bot
+        # ⚠️ VAIHDA TÄHÄN OMA DISCORD ID (Esim. 123456789012345678)
+        self.owner_id = 398595888953557002
 
-class TerasBot(commands.Bot):
-    def __init__(self):
-        intents = discord.Intents.default()
-        intents.members = True
-        intents.message_content = True
-        # Prefix on !, mutta pääpaino on slash-komennoissa (/)
-        super().__init__(command_prefix="!", intents=intents, help_command=None)
-        self.db = None
-        self.config_col = None
+    def is_owner(self, interaction: discord.Interaction):
+        return interaction.user.id == self.owner_id
 
-    async def setup_hook(self):
-        # 1. Tietokantayhteys (MongoDB)
-        mongo_uri = os.getenv("MONGO_URL") or os.getenv("MONGODB_URI")
-        self.db_client = AsyncIOMotorClient(mongo_uri)
-        self.db = self.db_client["terasbot_db"]
-        self.config_col = self.db["server_configs"]
-        
-        # 2. Aktivoidaan globaali virheenkuuntelija
-        self.tree.on_error = self.on_app_command_error
-        
-        # 3. Ladataan kaikki laajennukset cogs-kansiosta
-        for filename in os.listdir('./cogs'):
-            if filename.endswith('.py') and not filename.startswith('__'):
-                try:
-                    await self.load_extension(f"cogs.{filename[:-3]}")
-                    logger.info(f"✅ Ladattu: {filename}")
-                except Exception as e:
-                    logger.error(f"❌ Virhe moduulissa {filename}: {e}")
+    # --- JÄRJESTELMÄ ---
+    @app_commands.command(name="ping", description="🏓 Tarkista botin viive")
+    async def ping(self, interaction: discord.Interaction):
+        await interaction.response.send_message(f"🏓 Pong! Viive: {round(self.bot.latency * 1000)}ms", ephemeral=True)
 
-    # --- TÄMÄ FUNKTIO LÄHETTÄÄ VIRHEET KANAVALLESI ---
-    async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        # Sinun ilmoittamasi lokikanava
-        log_channel_id = 1474383808441880732
-        channel = self.get_channel(log_channel_id)
-        
-        # Luodaan punainen Embed-ilmoitus virheestä
-        embed = discord.Embed(title="⚠️ Järjestelmävirhe havaittu", color=0xff0000)
-        embed.add_field(name="Komento", value=f"/{interaction.command.name if interaction.command else 'Tuntematon'}", inline=True)
-        embed.add_field(name="Käyttäjä", value=f"{interaction.user} (`{interaction.user.id}`)", inline=True)
-        embed.add_field(name="Palvelin", value=f"{interaction.guild.name if interaction.guild else 'Yksityisviesti'}", inline=False)
-        
-        # Napataan virheen traceback (mistä kohtaa koodia se hajosi)
-        error_msg = "".join(traceback.format_exception(type(error), error, error.__traceback__))
-        embed.description = f"**Virheviesti:**\n
+    @app_commands.command(name="reboot", description="🔌 Käynnistä botti uudelleen")
+    async def reboot(self, interaction: discord.Interaction):
+        if not self.is_owner(interaction):
+            return await interaction.response.send_message("❌ Vain kehittäjä voi tehdä tämän.", ephemeral=True)
+        await interaction.response.send_message("🚀 TeräsBot käynnistyy uudelleen...", ephemeral=True)
+        os.execv(sys.executable, ['python'] + sys.argv)
+
+    @app_commands.command(name="testaa_virhe", description="⚠️ Testaa virhelokin toiminta")
+    async def test_error(self, interaction: discord.Interaction):
+        if not self.is_owner(interaction):
+            return await interaction.response.send_message("❌ Ei oikeuksia.", ephemeral=True)
+        await interaction.response.send_message("Generoidaan testi-virhe lokia varten...", ephemeral=True)
+        # Tahallinen nollalla jako virhelokin testaamiseen
+        tulos = 1 / 0
+
+    @app_commands.command(name="statsit", description="📊 Botin tekniset tiedot")
+    async def statsit(self, interaction: discord.Interaction):
+        if not self.is_owner(interaction):
+            return await interaction.response.send_message("❌ Ei oikeuksia.", ephemeral=True)
+        p = len(self.bot.guilds)
+        k = sum(g.member_count for g in self.bot.guilds)
+        await interaction.response.send_message(f"📊 **TeräsBot Stats:**\nPalvelimia: {p}\nKäyttäjiä: {k}", ephemeral=True)
+
+    # --- HALLINTA ---
+    @app_commands.command(name="reload", description="🔄 Päivitä moduuli ilman restarttia")
+    async def reload(self, interaction: discord.Interaction, moduuli: str):
+        if not self.is_owner(interaction): return
+        try:
+            await self.bot.reload_extension(f"cogs.{moduuli}")
+            await interaction.response.send_message(f"✅ Moduuli `cogs.{moduuli}` päivitetty!", ephemeral=True)
+        except Exception as e:
+            await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
+
+    @app_commands.command(name="palvelimet", description="📜 Listaa kaikki palvelimet")
+    async def servers(self, interaction: discord.Interaction):
+        if not self.is_owner(interaction): return
+        guilds = "\n".join([f"• {g.name} (`{g.id}`) | {g.member_count} jäsentä" for g in self.bot.guilds])
+        embed = discord.Embed(title="Botin palvelimet", description=guilds[:2000] if guilds else "Ei palvelimia.", color=0x3498db)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    # --- BLACKLIST ---
+    @app_commands.command(name="estä_kayttaja", description="🚫 Estä käyttäjää käyttämästä bottia")
+    async def blacklist_add(self, interaction: discord.Interaction, kayttaja: discord.User, syy: str = "Ei määritelty"):
+        if not self.is_owner(interaction): return
+        await self.bot.db.blacklist.update_one(
+            {"_id": kayttaja.id}, 
+            {"$set": {"nimi": str(kayttaja), "syy": syy}}, 
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ {kayttaja.mention} on nyt estolistalla.", ephemeral=True)
+
+    @app_commands.command(name="poista_esto", description="🔓 Poista käyttäjän esto")
+    async def blacklist_remove(self, interaction: discord.Interaction, kayttaja_id: str):
+        if not self.is_owner(interaction): return
+        try:
+            result = await self.bot.db.blacklist.delete_one({"_id": int(kayttaja_id)})
+            if result.deleted_count > 0:
+                await interaction.response.send_message(f"✅ Käyttäjä `{kayttaja_id}` poistettu estolistalta.", ephemeral=True)
+            else:
+                await interaction.response.send_message("❌ Käyttäjää ei löytynyt listalta.", ephemeral=True)
+        except ValueError:
+            await interaction.response.send_message("❌ Virheellinen ID.", ephemeral=True)
+
+    @app_commands.command(name="kuulutus", description="📢 Viesti kaikille palvelimille")
+    async def kuulutus(self, interaction: discord.Interaction, viesti: str):
+        if not self.is_owner(interaction): return
+        await interaction.response.send_message("Lähetetään kuulutusta...", ephemeral=True)
+        onnistui = 0
+        for g in self.bot.guilds:
+            c = g.system_channel or next((x for x in g.text_channels if x.permissions_for(g.me).send_messages), None)
+            if c: 
+                try: 
+                    await c.send(f"📢 **TIEDOTE:**\n{viesti}")
+                    onnistui += 1
+                except: continue
+        await interaction.followup.send(f"✅ Viesti lähetetty {onnistui} palvelimelle.")
+
+async def setup(bot):
+    await bot.add_cog(Admin(bot))

@@ -1,53 +1,130 @@
 import discord
+
 from discord import app_commands
+
 from discord.ext import commands
 
+import traceback
+
+import sys
+
+
 class Admin(commands.Cog):
+
     def __init__(self, bot):
+
         self.bot = bot
 
-    @app_commands.command(name="sync", description="🔄 Synkronoi komennot")
-    @app_commands.describe(scope="Kaikki (global) vai vain tämä palvelin (guild)")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def sync_cmd(self, interaction: discord.Interaction, scope: str = "guild"):
-        await interaction.response.defer(ephemeral=True)
-        
-        try:
-            if scope == "global":
-                synced = await self.bot.tree.sync()
-                await interaction.followup.send(
-                    f"🌐 **Globaali synkronointi valmis!**\n"
-                    f"Rekisteröity **{len(synced)}** komentoa globaalisti."
-                )
-            else:
-                synced = await self.bot.tree.sync(guild=interaction.guild)
-                await interaction.followup.send(
-                    f"⚡ **Palvelinkohtainen synkronointi valmis!**\n"
-                    f"Synkronoitu **{len(synced)}** komentoa tälle palvelimelle."
-                )
-        except Exception as e:
-            await interaction.followup.send(f"❌ **Virhe:**\n```{e}```")
+        # Rekisteröidään virheen käsittelijä, kun moduuli ladataan
 
-    @app_commands.command(name="puhdista_tuplat", description="🧹 Poistaa tuplakomennot tältä palvelimelta")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def clear_guild_commands(self, interaction: discord.Interaction):
-        """Poistaa kaikki guild-kohtaiset komennot, jotta vain globaalit jäävät jäljelle."""
-        await interaction.response.defer(ephemeral=True)
+        self.bot.tree.on_error = self.on_app_command_error
+
+
+    async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
+
+        """Tämä funktio ajetaan AINA, kun slash-komento epäonnistuu."""
+
         
+
+        # 1. Selvitetään virheen tyyppi
+
+        if isinstance(error, app_commands.MissingPermissions):
+
+            return await interaction.response.send_message(f"🚫 Sinulla ei ole oikeuksia käyttää tätä! (Tarvitset: {', '.join(error.missing_permissions)})", ephemeral=True)
+
+        
+
+        if isinstance(error, app_commands.CommandOnCooldown):
+
+            return await interaction.response.send_message(f"⏳ Rauhoitu! Voit käyttää tätä uudelleen {error.retry_after:.1f}s kuluttua.", ephemeral=True)
+
+
+        # 2. Jos kyseessä on oikea koodivirhe (Bug), lähetetään lokit ylläpitäjälle
+
+        # Haetaan virheen koko polku (traceback)
+
+        error_type, error_value, error_traceback = sys.exc_info()
+
+        full_error = "".join(traceback.format_exception(error_type, error_value, error_traceback))
+
+
+        # Tulostetaan myös Railwayn lokeihin
+
+        print(f"❌ VIRHE KOMENNOSSA {interaction.command.name}:\n{full_error}")
+
+
+        # 3. Yritetään lähettää ilmoitus ylläpitokanavalle
+
+        # HUOM: Vaihda tähän oma kanava-ID:si tai käytä tietokanta-asetusta
+
+        log_channel_id = 1481420677893591221  # <--- LAITA TÄHÄN OMA KANAVA-ID
+
+        log_channel = self.bot.get_channel(log_channel_id)
+
+
+        embed = discord.Embed(
+
+            title="⚠️ Koodivirhe havaittu!",
+
+            color=discord.Color.red(),
+
+            timestamp=discord.utils.utcnow()
+
+        )
+
+        embed.add_field(name="Komento", value=f"`/{interaction.command.name}`", inline=True)
+
+        embed.add_field(name="Käyttäjä", value=f"{interaction.user} ({interaction.user.id})", inline=True)
+
+        
+
+        # Leikataan virheviesti, jos se on yli 1024 merkkiä (Discordin raja)
+
+        short_error = (full_error[:1021] + "...") if len(full_error) > 1024 else full_error
+
+        embed.add_field(name="Virheviesti", value=f"```py\n{short_error}\n```", inline=False)
+
+
+        if log_channel:
+
+            await log_channel.send(embed=embed)
+
+        
+
+        # 4. Vastataan käyttäjälle jotain kohteliasta
+
         try:
-            # Tyhjennetään tämän nimenomaisen palvelimen lista
-            self.bot.tree.clear_commands(guild=interaction.guild)
-            await self.bot.tree.sync(guild=interaction.guild)
-            
-            await interaction.followup.send(
-                "🧹 **Palvelinkohtaiset komennot poistettu!**\n\n"
-                "Nyt Discordin pitäisi näyttää vain globaalit komennot.\n"
-                "**MUISTA:** Paina `Ctrl + R` (PC) tai käynnistä mobiilisovellus uudelleen nähdäksesi muutokset.",
-                ephemeral=True
-            )
-            print(f"✅ Guild-komennot siivottu palvelimelta: {interaction.guild.name}")
-        except Exception as e:
-            await interaction.followup.send(f"❌ **Siivous epäonnistui:**\n```{e}```")
+
+            msg = "Sori! Tapahtui odottamaton virhe. Kehittäjälle on ilmoitettu. 🛠️"
+
+            if interaction.response.is_done():
+
+                await interaction.followup.send(msg, ephemeral=True)
+
+            else:
+
+                await interaction.response.send_message(msg, ephemeral=True)
+
+        except:
+
+            pass
+
+
+    @app_commands.command(name="testi_virhe", description="⚙️ Kehittäjille: Testaa virhevahtia")
+
+    @app_commands.checks.has_permissions(administrator=True)
+
+    async def test_error(self, interaction: discord.Interaction):
+
+        """Tämä komento kaatuu tahallaan testausta varten."""
+
+        await interaction.response.send_message("Laukaistaan virhe...")
+
+        # Tahallinen nollalla jakaminen
+
+        1 / 0
+
 
 async def setup(bot):
+
     await bot.add_cog(Admin(bot))

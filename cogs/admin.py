@@ -11,12 +11,15 @@ class Admin(commands.Cog):
     @app_commands.checks.has_permissions(administrator=True)
     async def sync_cmd(self, interaction: discord.Interaction, scope: str = "guild"):
         await interaction.response.defer(ephemeral=True)
-        if scope == "global":
-            await self.bot.tree.sync()
-            await interaction.followup.send("🌐 Globaali synkronointi aloitettu (voi kestää hetken).")
-        else:
-            await self.bot.tree.sync(guild=interaction.guild)
-            await interaction.followup.send(f"⚡ Synkronoitu palvelimelle: {interaction.guild.name}")
+        try:
+            if scope == "global":
+                await self.bot.tree.sync()
+                await interaction.followup.send("🌐 Globaali synkronointi aloitettu (voi kestää hetken).")
+            else:
+                await self.bot.tree.sync(guild=interaction.guild)
+                await interaction.followup.send(f"⚡ Synkronoitu palvelimelle: {interaction.guild.name}")
+        except Exception as e:
+            await interaction.followup.send(f"❌ Synkronointivirhe: {e}")
 
 async def setup(bot):
     await bot.add_cog(Admin(bot))

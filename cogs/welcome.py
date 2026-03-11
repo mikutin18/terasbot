@@ -11,9 +11,11 @@ class RooliPainikkeet(discord.ui.View):
         super().__init__(timeout=None)
 
     async def hae_rooli_db(self, interaction, avain):
+        if not interaction.client.config_col:
+            return None
         config = await interaction.client.config_col.find_one({"guild_id": interaction.guild_id})
         if config and avain in config:
-            return interaction.guild.get_role(int(config[avain])) # Varmistetaan int-muoto
+            return interaction.guild.get_role(int(config[avain]))
         return None
 
     @discord.ui.button(label="Ota Jäsen-rooli ✨", style=discord.ButtonStyle.success, custom_id="role_jasen_pysyva")
@@ -63,15 +65,18 @@ class Welcome(commands.Cog):
                         ImageDraw.Draw(mask).ellipse((0, 0, 120, 120), fill=255)
                         img.paste(avatar, (40, 40), mask)
         except Exception as e:
-            print(f"Kuva-error: {e}")
+            print(f"❌ Kuva-error avatarin latauksessa: {e}")
 
-        # Fontit (Varmempi polku)
-        font_path = os.path.join(os.path.dirname(__file__), "font.ttf")
+        # --- KORJATTU FONTTI-OSIO ---
+        # Huomioitu GitHubin tiedostonimi: ARIAL.TTF
+        font_path = os.path.join(os.path.dirname(__file__), "ARIAL.TTF")
         try:
             f_pieni = ImageFont.truetype(font_path, 20)
             f_iso = ImageFont.truetype(font_path, 40)
-        except:
+        except Exception as e:
+            print(f"⚠️ Fonttia '{font_path}' ei voitu ladata: {e}. Käytetään oletusta.")
             f_pieni = f_iso = ImageFont.load_default()
+        # ----------------------------
 
         draw.text((180, 50), "TERVETULOA", font=f_pieni, fill=(45, 85, 255, 255))
         draw.text((180, 80), user.display_name.upper(), font=f_iso, fill=(255, 255, 255, 255))
@@ -95,12 +100,12 @@ class Welcome(commands.Cog):
             embed.set_image(url="attachment://welcome.png")
             await channel.send(embed=embed, file=tiedosto, view=RooliPainikkeet())
         except Exception as e:
-            # Varaviesti jos kuva pettää
+            print(f"❌ Welcome send error: {e}")
             await channel.send(f"👋 Tervetuloa {user.mention}!", view=RooliPainikkeet())
-            print(f"Welcome send error: {e}")
 
     @commands.Cog.listener()
     async def on_member_join(self, member):
+        if not self.bot.config_col: return
         conf = await self.bot.config_col.find_one({"guild_id": member.guild.id})
         if conf and "tervetuloa_kanava_id" in conf:
             kanava = member.guild.get_channel(int(conf["tervetuloa_kanava_id"]))
@@ -133,5 +138,5 @@ class Welcome(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Welcome(bot))
-    # Tämä rekisteröi napit globaalisti niin että ne toimivat restartin jälkeen
+    # Rekisteröidään näkymä jotta se säilyy bootissa
     bot.add_view(RooliPainikkeet())

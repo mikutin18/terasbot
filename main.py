@@ -8,10 +8,20 @@ import logging
 from dotenv import load_dotenv
 import traceback
 
-# Ladataan ympäristömuuttujat ja asetetaan lokitus
-load_dotenv()
+# 1. PAKOTETTU YMPÄRISTÖMUUTTUJIEN LATAUS
+# Tämä hakee .env tiedoston polun suhteessa main.py tiedostoon
+env_path = os.path.join(os.path.dirname(__file__), '.env')
+load_dotenv(dotenv_path=env_path)
+
+# Asetetaan lokitus
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger('terasbot')
+
+# Debug-tulosteet käynnistykseen (poista nämä kun kaikki toimii)
+if os.path.exists(env_path):
+    logger.info(f"✅ .env-tiedosto tunnistettu polussa: {env_path}")
+else:
+    logger.error(f"❌ .env-tiedostoa EI LÖYTYNYT polusta: {env_path}")
 
 class TerasBot(commands.Bot):
     def __init__(self):
@@ -19,7 +29,6 @@ class TerasBot(commands.Bot):
         intents.members = True
         intents.message_content = True
         
-        # Alustetaan botti. Prefix on !, mutta pääpaino on slash-komennoissa (/)
         super().__init__(command_prefix="!", intents=intents, help_command=None)
         
         self.db = None
@@ -37,13 +46,15 @@ class TerasBot(commands.Bot):
                 logger.info("✅ MongoDB yhteys alustettu.")
             except Exception as e:
                 logger.error(f"❌ MongoDB virhe: {e}")
+        else:
+            logger.warning("⚠️ MONGO_URL puuttuu .env-tiedostosta.")
         
-        # 2. Aktivoidaan globaali virheenkuuntelija (Slash-komennot)
         self.tree.on_error = self.on_app_command_error
         
-        # 3. Ladataan kaikki laajennukset cogs-kansiosta
-        if os.path.exists('./cogs'):
-            for filename in os.listdir('./cogs'):
+        # 3. Ladataan laajennukset
+        cogs_dir = os.path.join(os.path.dirname(__file__), 'cogs')
+        if os.path.exists(cogs_dir):
+            for filename in os.listdir(cogs_dir):
                 if filename.endswith('.py') and not filename.startswith('__'):
                     try:
                         await self.load_extension(f"cogs.{filename[:-3]}")
@@ -61,17 +72,13 @@ class TerasBot(commands.Bot):
         except Exception as e:
             logger.error(f"❌ Synkronointivirhe: {e}")
 
-    # --- TÄMÄ FUNKTIO KÄSITTELEE VIRHEET JA LÄHETTÄÄ LOKIT ---
     async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        # Lokikanavan ID
-        log_channel_id = 1481264629920432248
+        # Haetaan lokikanavan ID ympäristömuuttujista tai käytetään oletusta
+        log_channel_id = int(os.getenv("ADMIN_LOG_ID", 1481264629920432248))
         
-        # 1. Muodostetaan virheviestin traceback
-        # CommandInvokeError käärii todellisen virheen sisäänsä, haetaan se
         orig_error = getattr(error, 'original', error)
         error_traceback = "".join(traceback.format_exception(type(orig_error), orig_error, orig_error.__traceback__))
         
-        # Luodaan punainen Embed-ilmoitus ylläpidolle
         embed = discord.Embed(
             title="⚠️ Järjestelmävirhe havaittu", 
             color=0xff0000,
@@ -79,33 +86,22 @@ class TerasBot(commands.Bot):
         )
         embed.add_field(name="Komento", value=f"/{interaction.command.name if interaction.command else 'Tuntematon'}", inline=True)
         embed.add_field(name="Käyttäjä", value=f"{interaction.user} (`{interaction.user.id}`)", inline=True)
-        embed.add_field(name="Palvelin", value=f"{interaction.guild.name if interaction.guild else 'Yksityisviesti'}", inline=False)
         
-        # Discord Embedin description raja on 4096 merkkiä
         clean_traceback = error_traceback[:4000]
         embed.description = f"**Virheviesti:**\n```python\n{clean_traceback}\n```"
 
-        # 2. Yritetään lähettää lokiviesti kanavalle
         try:
-            # get_channel hakee välimuistista, fetch_channel hakee API:sta jos välimuisti on tyhjä
-            channel = self.get_channel(log_channel_id)
-            if not channel:
-                channel = await self.fetch_channel(log_channel_id)
-            
+            channel = self.get_channel(log_channel_id) or await self.fetch_channel(log_channel_id)
             if channel:
                 await channel.send(embed=embed)
         except Exception as e:
             logger.error(f"❌ Lokiviestin lähetys epäonnistui: {e}")
 
-        # 3. KUITTATAAN INTERAKTIO (Tämä poistaa 'miettii' tilan käyttäjältä)
         error_user_msg = "❌ Komennon suorituksessa tapahtui virhe. Virhe on raportoitu ylläpidolle."
-        
         try:
             if interaction.response.is_done():
-                # Jos komento on jo ehtinyt vastata (esim. deferattu), käytetään followupia
                 await interaction.followup.send(error_user_msg, ephemeral=True)
             else:
-                # Jos komento ei ole vielä vastannut, lähetetään suora vastaus
                 await interaction.response.send_message(error_user_msg, ephemeral=True)
         except Exception as e:
             logger.error(f"❌ Käyttäjälle vastaaminen epäonnistui: {e}")
@@ -114,8 +110,9 @@ class TerasBot(commands.Bot):
 async def main():
     bot = TerasBot()
     token = os.getenv("DISCORD_TOKEN")
+    
     if not token:
-        logger.error("❌ DISCORD_TOKEN puuttuu ympäristömuuttujista!")
+        logger.error("❌ DISCORD_TOKEN on tyhjä! Tarkista .env tiedosto.")
         return
     
     async with bot:

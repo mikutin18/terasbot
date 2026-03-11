@@ -1,4 +1,4 @@
-´import discord
+import discord
 from discord.ext import commands
 import os
 import asyncio
@@ -20,11 +20,13 @@ class TerasBot(commands.Bot):
         self.config_col = None
 
     async def setup_hook(self):
+        # Tietokantayhteys
         mongo_uri = os.getenv("MONGO_URL") or os.getenv("MONGODB_URI")
         self.db_client = AsyncIOMotorClient(mongo_uri)
         self.db = self.db_client["terasbot_db"]
         self.config_col = self.db["server_configs"]
         
+        # Ladataan moduulit
         for filename in os.listdir('./cogs'):
             if filename.endswith('.py') and not filename.startswith('__'):
                 try:
@@ -37,20 +39,21 @@ class TerasBot(commands.Bot):
         await self.change_presence(activity=discord.Game(name="/ohje | 2026"))
         print(f"🤖 {self.user} ON LIVENÄ!")
         
-        # --- PUHDISTUS JA SYNKRONOINTI ---
+        # SIIVOUS JA SYNKRONOINTI
         try:
-            guild_id = 1022550705619337256 # ⚠️ VAIHDA TÄMÄ PALVELIMESI ID:KSI
+            # 1. Vaihda tähän oma palvelimesi ID poistaaksesi tuplat
+            guild_id = 1022550705619337256 # ⚠️ MUUTA TÄMÄ
             guild = discord.Object(id=guild_id)
             
-            # 1. Poistetaan vanhat tuplat palvelimelta
+            # Poistetaan ne ärsyttävät tuplat
             self.tree.clear_commands(guild=guild)
             await self.tree.sync(guild=guild)
             
-            # 2. Synkronoidaan kaikki globaalisti (sisältää /ping, /reboot jne.)
+            # Rekisteröidään kaikki virallisesti (sis. /ping, /statsit jne.)
             synced = await self.tree.sync()
-            print(f"🔄 Globaali synkronointi valmis: {len(synced)} komentoa rekisteröity.")
+            print(f"🔄 Synkronoitu globaalisti: {len(synced)} komentoa.")
         except Exception as e:
-            print(f"❌ Synkronointivirhe: {e}")
+            print(f"❌ Synkkausvirhe: {e}")
 
 async def main():
     token = os.getenv("TOKEN")

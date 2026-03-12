@@ -5,7 +5,7 @@ from discord.ext import commands
 class Info(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Vaihda tämä omaan ID:hesi, jos se muuttuu
+        # Teräsmiehen oma ID
         self.owner_id = 398595888953557002
 
     @app_commands.command(name="ohje", description="📖 Näytä listaus kaikista botin komennoista")
@@ -14,37 +14,38 @@ class Info(commands.Cog):
         
         embed = discord.Embed(
             title="TeräsBot — Ohjekirja", 
-            description="Tässä on listaus käytettävissä olevista komennoista. Käytä `/` nähdäksesi tarkemmat ohjeet kullekin komennolle.",
+            description="Tässä on listaus tärkeimmistä komennoista. Voit kirjoittaa `/` nähdäksesi kaikki komennot aakkosjärjestyksessä.",
             color=0x2ecc71
         )
         
+        # Päivitin komentojen nimet täsmäämään aiemmin luotuihin koodipohjiin
         embed.add_field(
             name="🛡️ Moderointi", 
-            value="`/tyhjenna`, `/jaahy`, `/estä_käyttäjä`, `/poista_esto` ", 
+            value="`/tyhjenna`, `/jaahy`, `/admin_stats` ", 
             inline=False
         )
         
         embed.add_field(
             name="🤖 AI & Järjestelmä", 
-            value="`/aseta_paivankysymys`, `/tikettipaneeli`, `/kysely`, `/tunnustus` ", 
+            value="`/tikettipaneeli`, `/kysely`, `/tunnustus`, `/aseta_tervetuloa_kanava` ", 
             inline=False
         )
         
         embed.add_field(
             name="🎵 Musiikki", 
-            value="`/soita`, `/pysäytä`, `/jono`, `/liity`, `/poistu` ", 
+            value="`/soita`, `/pysayta`, `/jono`, `/liity`, `/poistu` ", 
             inline=False
         )
         
         embed.add_field(
-            name="📺 Striimit & Somat", 
-            value="`/twitch_lisaa`, `/kick_lista`, `/tiktok_seuranta` ", 
+            name="📺 Striimit", 
+            value="`/twitch lista`, `/twitch lisaa`, `/striimi_kanava`, `/kick lista` ", 
             inline=False
         )
         
         embed.add_field(
             name="🎲 Viihde & Fun", 
-            value="`/rakkausmittari`, `/vitsi`, `/noppa`, `/ennustus`, `/lause` ", 
+            value="`/rakkausmittari`, `/vitsi`, `/noppa`, `/ennustus`, `/lasayta` ", 
             inline=False
         )
         
@@ -54,27 +55,27 @@ class Info(commands.Cog):
         # Lähetetään julkinen ohje
         await interaction.response.send_message(embed=embed)
 
-        # Jos käyttäjä on kehittäjä, lähetetään salainen hallintavalikko (ephemeral)
+        # Jos käyttäjä on kehittäjä (Sinä), lähetetään kehittäjävalikko (ephemeral)
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
                 title="🛠️ KEHITTÄJÄTYÖKALUT", 
-                description="Nämä komennot näkyvät vain sinulle.",
+                description="Tämä paneeli näkyy vain sinulle, Teräsmies.",
                 color=0x34495e
             )
             
             dev_embed.add_field(
                 name="Hallinta", 
-                value="`/restart`, `/shutdown`, `/sync`, `/broadcast` ", 
+                value="`/restart`, `/sync` (päivittää komennot)", 
                 inline=True
             )
             
             dev_embed.add_field(
                 name="Diagnostiikka", 
-                value="`/stats`, `/ping`, `/tietoa` ", 
+                value="`/stats`, `/ping` ", 
                 inline=True
             )
             
-            # Käytetään followupia, koska interaction.response on jo käytetty yllä
+            # Followup on oikea tapa, jos halutaan toinen viesti saman interactionin aikana
             await interaction.followup.send(embed=dev_embed, ephemeral=True)
 
 async def setup(bot):

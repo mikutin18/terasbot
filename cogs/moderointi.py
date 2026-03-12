@@ -7,80 +7,74 @@ class Moderointi(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="tyhjenna", description="🧹 Poista viestejä kanavalta")
+    # 1. VIESTIEN TYHJENNYS
+    @app_commands.command(name="tyhjenna", description="🗑️ Poista tietty määrä viestejä kanavalta")
     @app_commands.checks.has_permissions(manage_messages=True)
-    @app_commands.guild_only()
-    async def tyhjenna(self, interaction: discord.Interaction, maara: app_commands.Range[int, 1, 100]):
-        """Poistaa määritetyn määrän viestejä (max 100 kerrallaan)."""
-        await interaction.response.defer(ephemeral=True)
-        
-        # Purge palauttaa listan poistetuista viesteistä
-        deleted = await interaction.channel.purge(limit=maara)
-        
-        await interaction.followup.send(f"🧹 Poistettu {len(deleted)} viestiä.", ephemeral=True)
+    async def clear(self, interaction: discord.Interaction, maara: int):
+        if maara < 1 or maara > 100:
+            return await interaction.response.send_message("❌ Voit poistaa kerrallaan 1-100 viestiä.", ephemeral=True)
 
-    @app_commands.command(name="jaahy", description="⏳ Aseta käyttäjä jäähylle (timeout)")
+        await interaction.response.defer(ephemeral=True)
+        deleted = await interaction.channel.purge(limit=maara)
+        await interaction.followup.send(f"✅ Poistettu {len(deleted)} viestiä.")
+
+    # 2. LOKIKANAVAN ASETTAMINEN (UUSI)
+    @app_commands.command(name="aseta_lokit", description="🛠️ Aseta kanava, johon ylläpidon lokit lähetetään")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_logs(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        if self.bot.db is not None:
+            try:
+                await self.bot.config_col.update_one(
+                    {"guild_id": interaction.guild_id},
+                    {"$set": {"log_channel_id": str(kanava.id)}},
+                    upsert=True
+                )
+                
+                embed = discord.Embed(
+                    title="✅ Lokit käytössä",
+                    description=f"Tästä lähtien viestien muokkaukset, poistot ja liittymiset lokitetaan kanavalle: {kanava.mention}",
+                    color=0x2ecc71
+                )
+                await interaction.response.send_message(embed=embed, ephemeral=True)
+            except Exception as e:
+                await interaction.response.send_message(f"❌ Tietokantavirhe: {e}", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ Tietokantayhteyttä ei ole alustettu.", ephemeral=True)
+
+    # 3. JÄÄHY (TIMEOUT)
+    @app_commands.command(name="jaahy", description="⏳ Aseta käyttäjä jäähylle")
     @app_commands.checks.has_permissions(moderate_members=True)
-    @app_commands.guild_only()
-    async def timeout(self, interaction: discord.Interaction, kayttaja: discord.Member, minuutit: int):
-        """Asettaa jäsenen jäähylle tiettyksi ajaksi."""
-        
-        if kayttaja.top_role >= interaction.user.top_role:
-            return await interaction.response.send_message("❌ Et voi antaa jäähyä henkilölle, jolla on sama tai korkeampi rooli.", ephemeral=True)
-        
-        if minuutit <= 0:
-            return await interaction.response.send_message("❌ Jäähyajan on oltava vähintään 1 minuutti.", ephemeral=True)
+    async def timeout(self, interaction: discord.Interaction, jasen: discord.Member, minuutit: int, syy: str = "Ei syytä määritelty"):
+        if minuutit < 1:
+            return await interaction.response.send_message("❌ Jäähyn on oltava vähintään 1 minuutti.", ephemeral=True)
 
         try:
-            kesto = datetime.timedelta(minutes=minuutit)
-            await kayttaja.timeout(kesto, reason=f"Moderattori: {interaction.user}")
+            duration = datetime.timedelta(minutes=minuutit)
+            await jasen.timeout(duration, reason=syy)
             
             embed = discord.Embed(
-                description=f"⏳ **{kayttaja.mention}** on asetettu jäähylle.\n**Kesto:** {minuutit} minuuttia.",
+                title="⏳ Jäähy asetettu",
+                description=f"Käyttäjä {jasen.mention} on asetettu jäähylle.",
                 color=0xe67e22
             )
+            embed.add_field(name="Kesto", value=f"{minuutit} minuuttia")
+            embed.add_field(name="Syy", value=syy)
+            
             await interaction.response.send_message(embed=embed)
-            
-        except discord.Forbidden:
-            await interaction.response.send_message("❌ Botilla ei ole oikeuksia antaa jäähyä tälle käyttäjälle.", ephemeral=True)
         except Exception as e:
-            await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
+            await interaction.response.send_message(f"❌ Virhe jäähyn asettamisessa: {e}", ephemeral=True)
 
-    @app_commands.command(name="estä_käyttäjä", description="🚫 Estä käyttäjä käyttämästä bottia (Blacklist)")
+    # 4. TERVETULOKANAVAN ASETTAMINEN
+    @app_commands.command(name="aseta_tervetuloa", description="👋 Aseta kanava, jonne tervetuloviestit lähetetään")
     @app_commands.checks.has_permissions(administrator=True)
-    async def blacklist_add(self, interaction: discord.Interaction, kayttaja: discord.User, syy: str = "Ei syytä"):
-        """Lisää käyttäjän botin sisäiseen estolistaan."""
-        if self.bot.db is None:
-            return await interaction.response.send_message("❌ Tietokantayhteyttä ei ole alustettu.", ephemeral=True)
-
-        await self.bot.db.blacklist.update_one(
-            {"_id": kayttaja.id},
-            {"$set": {
-                "syy": syy, 
-                "estaja": interaction.user.name,
-                "pvm": datetime.datetime.utcnow()
-            }},
-            upsert=True
-        )
-        await interaction.response.send_message(f"🚫 **{kayttaja.name}** (ID: `{kayttaja.id}`) on nyt estetty botin käytöstä.")
-
-    @app_commands.command(name="poista_esto", description="✅ Poista botin käyttökielto")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def blacklist_remove(self, interaction: discord.Interaction, kayttaja_id: str):
-        """Poistaa käyttäjän estolistalta ID:n perusteella."""
-        if self.bot.db is None:
-            return await interaction.response.send_message("❌ Tietokantayhteyttä ei ole alustettu.", ephemeral=True)
-
-        try:
-            id_val = int(kayttaja_id)
-            result = await self.bot.db.blacklist.delete_one({"_id": id_val})
-            
-            if result.deleted_count > 0:
-                await interaction.response.send_message(f"✅ Käyttäjän `{kayttaja_id}` esto on poistettu.")
-            else:
-                await interaction.response.send_message(f"⚠️ ID:tä `{kayttaja_id}` ei löytynyt estolistalta.", ephemeral=True)
-        except ValueError:
-            await interaction.response.send_message("❌ Anna kelvollinen numeerinen ID.", ephemeral=True)
+    async def set_welcome(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        if self.bot.db is not None:
+            await self.bot.config_col.update_one(
+                {"guild_id": interaction.guild_id},
+                {"$set": {"welcome_channel_id": str(kanava.id)}},
+                upsert=True
+            )
+            await interaction.response.send_message(f"✅ Tervetulokanava asetettu: {kanava.mention}", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Moderointi(bot))

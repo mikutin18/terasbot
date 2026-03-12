@@ -21,7 +21,7 @@ class Info(commands.Cog):
         # --- JULKISET KOMENNOT ---
         embed.add_field(
             name="🛡️ Moderointi", 
-            value="`/tyhjenna`, `/jaahy`, `/aseta_tervetuloa_kanava` ", 
+            value="`/tyhjenna`, `/jaahy`, `/aseta_tervetuloa` ", 
             inline=False
         )
         
@@ -49,7 +49,8 @@ class Info(commands.Cog):
             inline=False
         )
         
-        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.2.0")
+        # Asetetaan versionumeroksi 2.3.0 uuden restart-järjestelmän kunniaksi
+        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.3.0")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         # Lähetetään julkinen ohje
@@ -59,18 +60,18 @@ class Info(commands.Cog):
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
                 title="🛠️ KEHITTÄJÄTYÖKALUT", 
-                description="Tämä paneeli näkyy vain sinulle, Teräsmies.",
+                description="Tämä paneeli näkyy vain sinulle, Teräsmies.\nKäytä `/restart` päivittääksesi botin.",
                 color=0x34495e
             )
             
             dev_embed.add_field(
                 name="Hallinta", 
-                value="`/reload`, `/broadcast`, `/sync`, `/restart` ", 
+                value="`/reload`, `/broadcast`, `/restart`, `/sync` ", 
                 inline=True
             )
             
             dev_embed.add_field(
-                name="Diagnostiikka & Data", 
+                name="Diagnostiikka", 
                 value="`/stats`, `/ping`, `/servulista`, `/blacklist` ", 
                 inline=True
             )

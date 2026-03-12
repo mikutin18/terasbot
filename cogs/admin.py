@@ -15,9 +15,8 @@ class Admin(commands.Cog):
         # Asetetaan virhekäsittelijä koko botin puulle
         self.bot.tree.on_error = self.on_app_command_error
 
-    # --- VIRHEVAHTI (ESTÄÄ NONE-TYYPIN VIRHEET) ---
+    # --- VIRHEVAHTI ---
     async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError):
-        # Haetaan komennon nimi turvallisesti
         command_name = interaction.command.name if interaction.command else "Tuntematon"
         
         if isinstance(error, app_commands.CommandNotFound):
@@ -26,13 +25,11 @@ class Admin(commands.Cog):
         if isinstance(error, app_commands.MissingPermissions):
             return await interaction.response.send_message(f"🚫 Sinulla ei ole oikeuksia komentoon `/{command_name}`.", ephemeral=True)
 
-        # Kerätään virhetiedot lokia varten
         error_type, error_value, error_traceback = sys.exc_info()
         full_error = "".join(traceback.format_exception(error_type, error_value, error_traceback))
         
         print(f"❌ VIRHE KOMENNOSSA /{command_name}:\n{full_error}")
 
-        # Vastaus käyttäjälle (defer-tarkistuksella)
         try:
             msg = f"Sori! `/{command_name}` aiheutti virheen. Kehittäjälle on ilmoitettu. 🛠️"
             if interaction.response.is_done():

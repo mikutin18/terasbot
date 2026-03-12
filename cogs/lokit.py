@@ -1,112 +1,90 @@
 import discord
-from discord import app_commands
 from discord.ext import commands
+from datetime import datetime
 
 class Lokit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    # --- APUFUNKTIO LOKIKANAVAN HAKUUN ---
     async def get_log_channel(self, guild):
-        """Hakee lokikanavan tietokannasta ja varmistaa sen olemassaolon."""
-        if not guild: return None
-        
-        try:
+        """Hakee lokikanavan tietokannasta."""
+        if self.bot.db is not None:
             conf = await self.bot.config_col.find_one({"guild_id": guild.id})
-            ch_id = conf.get("log_channel") if conf else None
-            
-            if not ch_id: return None
-            
-            channel = self.bot.get_channel(int(ch_id))
-            # Jos botti ei löydä kanavaa (esim. poistettu), palautetaan None
-            return channel
-        except Exception as e:
-            print(f"❌ Virhe lokikanavan haussa: {e}")
-            return None
-
-    # --- KUUNTELIJAT ---
+            if conf and "log_channel_id" in conf:
+                return guild.get_channel(int(conf["log_channel_id"]))
+        return None
 
     @commands.Cog.listener()
-    async def on_message_delete(self, m):
-        if m.author.bot or not m.guild: return
+    async def on_message_edit(self, before, after):
+        if before.author.bot or before.content == after.content:
+            return
         
-        ch = await self.get_log_channel(m.guild)
-        if not ch: return
+        log_ch = await self.get_log_channel(before.guild)
+        if not log_ch: return
 
         embed = discord.Embed(
-            title="🗑️ Viesti poistettu", 
-            color=0xe74c3c, 
-            timestamp=discord.utils.utcnow()
+            title="📝 Viestiä muokattu",
+            description=f"**Käyttäjä:** {before.author.mention}\n**Kanava:** {before.channel.mention}",
+            color=0x3498db,
+            timestamp=datetime.utcnow()
         )
-        embed.add_field(name="Lähettäjä", value=m.author.mention, inline=True)
-        embed.add_field(name="Kanava", value=m.channel.mention, inline=True)
+        # Jos viesti on liian pitkä (yli 1024 merkkiä), katkaistaan se
+        old_text = (before.content[:1020] + '...') if len(before.content) > 1024 else before.content
+        new_text = (after.content[:1020] + '...') if len(after.content) > 1024 else after.content
         
-        # Varmistetaan, ettei tyhjä viesti tai liian pitkä viesti riko embediä
-        content = m.content[:1020] if m.content else "*Ei tekstiä (liite tai upotus)*"
-        embed.add_field(name="Sisältö", value=content, inline=False)
+        embed.add_field(name="Ennen:", value=old_text or "*(Ei tekstiä)*", inline=False)
+        embed.add_field(name="Jälkeen:", value=new_text or "*(Ei tekstiä)*", inline=False)
+        embed.set_footer(text=f"Käyttäjä-ID: {before.author.id}")
         
-        embed.set_footer(text=f"Käyttäjä-ID: {m.author.id}")
-        
-        try:
-            await ch.send(embed=embed)
-        except discord.Forbidden:
-            pass # Ei oikeuksia lähettää viestiä
+        await log_ch.send(embed=embed)
 
     @commands.Cog.listener()
-    async def on_message_edit(self, ennen, jälkeen):
-        if ennen.author.bot or ennen.content == jälkeen.content: return
+    async def on_message_delete(self, message):
+        if message.author.bot: return
         
-        ch = await self.get_log_channel(ennen.guild)
-        if not ch: return
+        log_ch = await self.get_log_channel(message.guild)
+        if not log_ch: return
 
         embed = discord.Embed(
-            title="📝 Viestiä muokattu", 
-            color=0xf1c40f,
-            timestamp=discord.utils.utcnow()
+            title="🗑️ Viesti poistettu",
+            description=f"**Käyttäjä:** {message.author.mention}\n**Kanava:** {message.channel.mention}",
+            color=0xe74c3c,
+            timestamp=datetime.utcnow()
         )
-        embed.add_field(name="Lähettäjä", value=ennen.author.mention, inline=True)
-        embed.add_field(name="Kanava", value=ennen.channel.mention, inline=True)
+        embed.add_field(name="Sisältö:", value=message.content or "*(Ei tekstiä, mahdollisesti kuva)*", inline=False)
+        embed.set_footer(text=f"Viesti-ID: {message.id}")
         
-        # Rajataan pituus 1024 merkkiin (Discordin field-raja)
-        ennen_text = (ennen.content[:1020] + "...") if len(ennen.content) > 1020 else (ennen.content or "Tyhjä")
-        jalkeen_text = (jälkeen.content[:1020] + "...") if len(jälkeen.content) > 1020 else (jälkeen.content or "Tyhjä")
-        
-        embed.add_field(name="Ennen", value=ennen_text, inline=False)
-        embed.add_field(name="Jälkeen", value=jalkeen_text, inline=False)
-        
-        # Linkki muokattuun viestiin helpottaa moderaattoreita
-        embed.description = f"[Hyppää viestiin]({jälkeen.jump_url})"
-        
-        try:
-            await ch.send(embed=embed)
-        except discord.Forbidden:
-            pass
+        await log_ch.send(embed=embed)
 
-    # --- KOMENNOT ---
-
-    @app_commands.command(name="aseta_lokikanava", description="📍 Aseta kanava palvelimen lokeille")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def set_log_channel(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await self.bot.config_col.update_one(
-            {"guild_id": interaction.guild_id},
-            {"$set": {"log_channel": str(kanava.id)}},
-            upsert=True
+    @commands.Cog.listener()
+    async def on_member_join(self, member):
+        log_ch = await self.get_log_channel(member.guild)
+        if not log_ch: return
+        
+        embed = discord.Embed(
+            title="📥 Uusi jäsen liittyi",
+            description=f"{member.mention} liittyi palvelimelle.",
+            color=0x2ecc71,
+            timestamp=datetime.utcnow()
         )
-        await interaction.response.send_message(f"✅ Lokit ohjattu kanavalle: {kanava.mention}")
-
-    @app_commands.command(name="lokit_tila", description="📈 Tarkista lokijärjestelmän tila")
-    async def log_status(self, interaction: discord.Interaction):
-        ch = await self.get_log_channel(interaction.guild)
+        embed.set_thumbnail(url=member.display_avatar.url)
+        embed.add_field(name="Tunnus:", value=f"{member.name}#{member.discriminator}", inline=True)
+        embed.add_field(name="Tilin ikä:", value=discord.utils.format_dt(member.created_at, style='R'), inline=True)
         
-        if ch:
-            status = f"✅ Aktiivinen (Kanava: {ch.mention})"
-            color = discord.Color.green()
-        else:
-            status = "⚠️ Ei määritetty (Käytä `/aseta_lokikanava`)"
-            color = discord.Color.red()
-            
-        embed = discord.Embed(title="📈 Lokijärjestelmän tila", description=status, color=color)
-        await interaction.response.send_message(embed=embed)
+        await log_ch.send(embed=embed)
+
+    @commands.Cog.listener()
+    async def on_member_remove(self, member):
+        log_ch = await self.get_log_channel(member.guild)
+        if not log_ch: return
+        
+        embed = discord.Embed(
+            title="📤 Jäsen poistui",
+            description=f"**{member.name}** lähti palvelimelta.",
+            color=0x95a5a6,
+            timestamp=datetime.utcnow()
+        )
+        await log_ch.send(embed=embed)
 
 async def setup(bot):
     await bot.add_cog(Lokit(bot))

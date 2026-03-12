@@ -4,6 +4,7 @@ from discord.ext import commands, tasks
 import datetime
 import os
 import google.generativeai as genai
+import json
 
 try:
     import pytz
@@ -12,10 +13,10 @@ except ImportError:
 
 
 class AIToiminnot(commands.Cog):
+
     def __init__(self, bot):
         self.bot = bot
 
-        # --- GEMINI API ---
         api_key = os.getenv("GEMINI_API_KEY")
 
         if api_key:
@@ -23,7 +24,7 @@ class AIToiminnot(commands.Cog):
             self.model = genai.GenerativeModel("gemini-2.0-flash")
         else:
             self.model = None
-            print("⚠️ GEMINI_API_KEY puuttuu Railwayn muuttujista!")
+            print("⚠️ GEMINI_API_KEY puuttuu!")
 
         self.daily_loop.start()
 
@@ -31,50 +32,68 @@ class AIToiminnot(commands.Cog):
         self.daily_loop.cancel()
 
     # -------------------------
-    # AI VASTAUS
+    # AI GENEROINTI
     # -------------------------
 
-    async def hanki_ai_vastaus(self, prompt: str, instruction: str = None):
+    async def generoi_kysymys(self):
 
         if not self.model:
-            return "AI ei ole käytettävissä."
+            return None
+
+        prompt = """
+Luo Discordiin päivän pelikysymys.
+
+Säännöt:
+- Kysymys liittyy videopeleihin
+- Tee 4 vastausvaihtoehtoa
+- Vastaa JSON muodossa
+
+Esimerkki:
+
+{
+"question":"Mikä peli julkaistiin ensin?",
+"options":[
+"Fortnite",
+"Minecraft",
+"Overwatch",
+"Apex Legends"
+]
+}
+"""
 
         try:
-            full_prompt = (
-                f"Ohjeistus: {instruction}\n\nKäyttäjä: {prompt}"
-                if instruction
-                else prompt
-            )
 
             response = await self.bot.loop.run_in_executor(
                 None,
-                lambda: self.model.generate_content(full_prompt)
+                lambda: self.model.generate_content(prompt)
             )
 
-            if not response or not response.text:
-                return "AI ei keksinyt kysymystä tällä kertaa 🤖"
+            text = response.text.strip()
 
-            return response.text.strip()
+            # Poistetaan mahdollinen markdown
+            text = text.replace("```json", "").replace("```", "")
+
+            data = json.loads(text)
+
+            return data
 
         except Exception as e:
-            print("❌ Gemini virhe:", e)
-            return f"❌ Virhe AI-vastauksessa: {e}"
+            print("AI virhe:", e)
+            return None
 
     # -------------------------
-    # AUTOMAATTINEN PÄIVÄN KYSYMYS
+    # AUTOMAATTINEN LOOP
     # -------------------------
 
     @tasks.loop(minutes=30)
     async def daily_loop(self):
 
-        # Suomen aika
         if pytz:
-            tz_helsinki = pytz.timezone("Europe/Helsinki")
-            now = datetime.datetime.now(tz_helsinki)
+            tz = pytz.timezone("Europe/Helsinki")
+            now = datetime.datetime.now(tz)
         else:
             now = datetime.datetime.utcnow() + datetime.timedelta(hours=2)
 
-        # Lähetetään klo 10:00
         if now.hour == 10 and now.minute < 30:
 
             cursor = self.bot.config_col.find(
@@ -83,54 +102,60 @@ class AIToiminnot(commands.Cog):
 
             async for config in cursor:
 
-                today_str = now.strftime("%Y-%m-%d")
+                today = now.strftime("%Y-%m-%d")
 
-                # Estetään tuplakysymykset
-                if config.get("last_q_date") == today_str:
+                if config.get("last_q_date") == today:
                     continue
 
-                channel_id = config.get("daily_q_channel")
-
-                channel = self.bot.get_channel(int(channel_id))
+                channel = self.bot.get_channel(
+                    int(config["daily_q_channel"])
+                )
 
                 if not channel:
                     continue
 
-                prompt = (
-                    "Keksi yksi mielenkiintoinen päivän kysymys suomeksi. "
-                    "Aiheen täytyy liittyä videopeleihin, striimaamiseen, "
-                    "pelikulttuuriin tai tekniikkaan. "
-                    "Vastaa vain yhdellä lyhyellä kysymyksellä."
-                )
+                data = await self.generoi_kysymys()
 
-                vastaus = await self.hanki_ai_vastaus(prompt)
+                if not data:
+                    continue
+
+                question = data["question"]
+                options = data["options"]
+
+                emojis = ["🇦", "🇧", "🇨", "🇩"]
+
+                text = ""
+                for i, option in enumerate(options):
+                    text += f"{emojis[i]} {option}\n"
 
                 embed = discord.Embed(
                     title="🎮 Päivän Pelikysymys",
-                    description=f"### {vastaus}",
+                    description=f"### {question}\n\n{text}",
                     color=0x9b59b6,
                     timestamp=discord.utils.utcnow()
                 )
 
                 embed.set_footer(
-                    text="TeräsBot AI | Suomen aikaa klo 10:00"
+                    text="TeräsBot AI • Äänestä reaktioilla"
                 )
 
-                await channel.send(embed=embed)
+                msg = await channel.send(embed=embed)
 
-                # Tallennetaan päivämäärä
+                for e in emojis:
+                    await msg.add_reaction(e)
+
                 await self.bot.config_col.update_one(
                     {"_id": config["_id"]},
-                    {"$set": {"last_q_date": today_str}}
+                    {"$set": {"last_q_date": today}}
                 )
 
     # -------------------------
-    # KOMENTO: ASETTAA KANAVAN
+    # KOMENTO
     # -------------------------
 
     @app_commands.command(
         name="aseta_paivankysymys",
-        description="📍 Aseta kanava päivän pelikysymyksille"
+        description="📍 Aseta kanava päivän pelikysymykselle"
     )
     @app_commands.checks.has_permissions(administrator=True)
     async def set_daily_q(
@@ -146,7 +171,7 @@ class AIToiminnot(commands.Cog):
         )
 
         await interaction.response.send_message(
-            f"✅ Päivän pelikysymys lähetetään kanavalle {kanava.mention} klo **10:00 Suomen aikaa**."
+            f"✅ Päivän pelikysymys lähetetään kanavalle {kanava.mention} klo 10:00."
         )
 
 

@@ -14,20 +14,20 @@ class Info(commands.Cog):
         
         embed = discord.Embed(
             title="TeräsBot — Ohjekirja", 
-            description="Tässä on listaus tärkeimmistä komennoista. Voit kirjoittaa `/` nähdäksesi kaikki komennot aakkosjärjestyksessä.",
+            description="Tässä on listaus tärkeimmistä komennoista. Käytä `/` nähdäksesi kaikki vaihtoehdot.",
             color=0x2ecc71
         )
         
-        # Päivitin komentojen nimet täsmäämään aiemmin luotuihin koodipohjiin
+        # --- JULKISET KOMENNOT ---
         embed.add_field(
             name="🛡️ Moderointi", 
-            value="`/tyhjenna`, `/jaahy`, `/admin_stats` ", 
+            value="`/tyhjenna`, `/jaahy`, `/aseta_tervetuloa_kanava` ", 
             inline=False
         )
         
         embed.add_field(
-            name="🤖 AI & Järjestelmä", 
-            value="`/tikettipaneeli`, `/kysely`, `/tunnustus`, `/aseta_tervetuloa_kanava` ", 
+            name="🤖 AI & Yhteisö", 
+            value="`/kysely`, `/tunnustus`, `/tikettipaneeli` ", 
             inline=False
         )
         
@@ -39,23 +39,23 @@ class Info(commands.Cog):
         
         embed.add_field(
             name="📺 Striimit", 
-            value="`/twitch lista`, `/twitch lisaa`, `/striimi_kanava`, `/kick lista` ", 
+            value="`/twitch lisaa`, `/twitch lista`, `/kick lista` ", 
             inline=False
         )
         
         embed.add_field(
-            name="🎲 Viihde & Fun", 
-            value="`/rakkausmittari`, `/vitsi`, `/noppa`, `/ennustus`, `/lasayta` ", 
+            name="🎲 Viihde", 
+            value="`/rakkausmittari`, `/vitsi`, `/noppa`, `/ennustus` ", 
             inline=False
         )
         
-        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.1.0")
+        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.2.0")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         # Lähetetään julkinen ohje
         await interaction.response.send_message(embed=embed)
 
-        # Jos käyttäjä on kehittäjä (Sinä), lähetetään kehittäjävalikko (ephemeral)
+        # --- KEHITTÄJÄTYÖKALUT (VAIN SINULLE) ---
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
                 title="🛠️ KEHITTÄJÄTYÖKALUT", 
@@ -65,17 +65,17 @@ class Info(commands.Cog):
             
             dev_embed.add_field(
                 name="Hallinta", 
-                value="`/restart`, `/sync` (päivittää komennot)", 
+                value="`/reload`, `/broadcast`, `/sync`, `/restart` ", 
                 inline=True
             )
             
             dev_embed.add_field(
-                name="Diagnostiikka", 
-                value="`/stats`, `/ping` ", 
+                name="Diagnostiikka & Data", 
+                value="`/stats`, `/ping`, `/servulista`, `/blacklist` ", 
                 inline=True
             )
             
-            # Followup on oikea tapa, jos halutaan toinen viesti saman interactionin aikana
+            # Käytetään followupia, koska interaction.response on jo vastattu
             await interaction.followup.send(embed=dev_embed, ephemeral=True)
 
 async def setup(bot):

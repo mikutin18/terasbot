@@ -20,14 +20,14 @@ class Info(commands.Cog):
         
         # --- JULKISET KOMENNOT ---
         embed.add_field(
-            name="🛡️ Moderointi", 
-            value="`/tyhjenna`, `/jaahy`, `/aseta_tervetuloa` ", 
+            name="🛡️ Moderointi & Hallinta", 
+            value="`/tyhjenna`, `/jaahy`, `/aseta_lokit`, `/aseta_tervetuloa` ", 
             inline=False
         )
         
         embed.add_field(
             name="🤖 AI & Yhteisö", 
-            value="`/kysely`, `/tunnustus`, `/tikettipaneeli` ", 
+            value="`/kysely`, `/tunnustus`, `/tikettipaneeli`, `/kysy` ", 
             inline=False
         )
         
@@ -49,8 +49,8 @@ class Info(commands.Cog):
             inline=False
         )
         
-        # Asetetaan versionumeroksi 2.3.0 uuden restart-järjestelmän kunniaksi
-        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.3.0")
+        # Päivitetty versionumero uuden lokijärjestelmän myötä
+        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.5.0")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         # Lähetetään julkinen ohje

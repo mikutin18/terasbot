@@ -1,12 +1,12 @@
-discord.py>=2.3.2
+discord.py>=2.4.0
 aiohttp
 motor
 dnspython
 python-dotenv
 Pillow
 PyNaCl
-yt-dlp>=2024.12.06
+yt-dlp>=2025.01.01
 psutil
-google-generativeai
+google-genai
 pytz
 requests

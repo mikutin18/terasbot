@@ -100,7 +100,7 @@ class TeräsBot(commands.Bot):
             except Exception as e:
                 print(f"⚠️ Virhe restart-vahvistuksessa: {e}")
 
-        await self.change_presence(activity=discord.CustomActivity(name="🦾 TeräsBot AI | /ohje"))
+        await self.change_presence(activity=discord.CustomActivity(name="🦾 /ohje"))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if self.db is None:
@@ -114,3 +114,4 @@ class TeräsBot(commands.Bot):
 if __name__ == "__main__":
     bot = TeräsBot()
     bot.run(os.getenv("DISCORD_TOKEN"))
+

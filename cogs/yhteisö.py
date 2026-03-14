@@ -2,18 +2,17 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-# --- PYSYVÄT NAPIT ---
+# --- PYSYVÄT NAPIT (Persistent View) ---
 class TervetuloaNapit(discord.ui.View):
     def __init__(self, jasen_id, stream_id):
         super().__init__(timeout=None)
         self.jasen_id = jasen_id
         self.stream_id = stream_id
 
-    @discord.ui.button(label="Ota Jäsen-rooli ✨", style=discord.ButtonStyle.success, custom_id="terasbot_jasen")
+    @discord.ui.button(label="Ota Jäsen-rooli ✨", style=discord.ButtonStyle.success, custom_id="teras_jasen_btn")
     async def jasen(self, interaction: discord.Interaction, button: discord.ui.Button):
         rooli = interaction.guild.get_role(self.jasen_id)
-        if not rooli:
-            return await interaction.response.send_message("❌ Roolia ei löydy!", ephemeral=True)
+        if not rooli: return await interaction.response.send_message("❌ Roolia ei löydy!", ephemeral=True)
         
         if rooli in interaction.user.roles:
             await interaction.user.remove_roles(rooli)
@@ -22,11 +21,10 @@ class TervetuloaNapit(discord.ui.View):
             await interaction.user.add_roles(rooli)
             await interaction.response.send_message(f"Annoin roolin: **{rooli.name}** ✨", ephemeral=True)
 
-    @discord.ui.button(label="Ota Striimaaja-rooli 🎥", style=discord.ButtonStyle.primary, custom_id="terasbot_stream")
+    @discord.ui.button(label="Ota Striimaaja-rooli 🎥", style=discord.ButtonStyle.primary, custom_id="teras_stream_btn")
     async def stream(self, interaction: discord.Interaction, button: discord.ui.Button):
         rooli = interaction.guild.get_role(self.stream_id)
-        if not rooli:
-            return await interaction.response.send_message("❌ Roolia ei löydy!", ephemeral=True)
+        if not rooli: return await interaction.response.send_message("❌ Roolia ei löydy!", ephemeral=True)
 
         if rooli in interaction.user.roles:
             await interaction.user.remove_roles(rooli)
@@ -35,14 +33,14 @@ class TervetuloaNapit(discord.ui.View):
             await interaction.user.add_roles(rooli)
             await interaction.response.send_message(f"Annoin roolin: **{rooli.name}** 🎥", ephemeral=True)
 
-# --- PÄÄ-COG ---
-class Welcome(commands.Cog):
+# --- PÄÄ-MODUULI ---
+class Yhteiso(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
     @commands.Cog.listener()
     async def on_ready(self):
-        # Alustetaan napit tietokannasta heti kun botti on valmis
+        # Alustetaan napit tietokannasta restartin jälkeen
         if self.bot.config_col:
             cursor = self.bot.config_col.find({"welcome_config": {"$exists": True}})
             async for config in cursor:
@@ -79,7 +77,7 @@ class Welcome(commands.Cog):
 
     # --- KOMENNOT ---
 
-    @app_commands.command(name="aseta_tervetuloa", description="📍 Määritä kanava ja roolit")
+    @app_commands.command(name="aseta_tervetuloa", description="📍 Määritä kanava ja napilla annettavat roolit")
     @app_commands.checks.has_permissions(administrator=True)
     async def setup_welcome(self, interaction: discord.Interaction, kanava: discord.TextChannel, jasen: discord.Role, striimaaja: discord.Role):
         data = {
@@ -99,21 +97,28 @@ class Welcome(commands.Cog):
     @app_commands.command(name="aseta_tervetuloviesti", description="📝 Muokkaa tervetuloviestin tekstiä")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_msg(self, interaction: discord.Interaction, viesti: str):
-        await self.bot.config_col.update_one(
+        result = await self.bot.config_col.update_one(
             {"guild_id": interaction.guild.id},
             {"$set": {"welcome_config.custom_message": viesti}}
         )
-        await interaction.response.send_message(f"✅ Viesti päivitetty!", ephemeral=True)
+        if result.matched_count > 0:
+            await interaction.response.send_message(f"✅ Viesti päivitetty!", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ Aja ensin `/aseta_tervetuloa`!", ephemeral=True)
 
     @app_commands.command(name="testaa_tervetuloa", description="👋 Testaa miltä ilmoitus näyttää")
     @app_commands.checks.has_permissions(administrator=True)
     async def test_welcome(self, interaction: discord.Interaction):
         embed, view, channel_id = await self.luo_embed(interaction.user, interaction.guild)
         if not embed:
-            return await interaction.response.send_message("❌ Aja ensin `/aseta_tervetuloa`!", ephemeral=True)
+            return await interaction.response.send_message("❌ Konfiguraatiota ei löydy. Aja `/aseta_tervetuloa`!", ephemeral=True)
         
-        await interaction.guild.get_channel(channel_id).send(embed=embed, view=view)
-        await interaction.response.send_message("✅ Testi lähetetty asetettuun kanavaan!", ephemeral=True)
+        testi_kanava = interaction.guild.get_channel(channel_id)
+        if testi_kanava:
+            await testi_kanava.send(content=f"**TESTI:** {interaction.user.mention}", embed=embed, view=view)
+            await interaction.response.send_message(f"✅ Testi lähetetty kanavalle {testi_kanava.mention}!", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ Asetettua kanavaa ei löydy!", ephemeral=True)
 
 async def setup(bot):
-    await bot.add_cog(Welcome(bot))
+    await bot.add_cog(Yhteiso(bot))

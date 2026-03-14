@@ -14,6 +14,9 @@ class Info(commands.Cog):
     async def status(self, interaction: discord.Interaction):
         """Näyttää botin viiveen ja tietokantayhteyksien tilan."""
         
+        # Kerrotaan Discordille, että vastaus on tulossa (estää timeoutin)
+        await interaction.response.defer()
+        
         # Tarkistetaan tietokanta (is not None NotImplementedErrorin välttämiseksi)
         db_status = "✅ Yhdistetty" if self.bot.db is not None else "❌ Ei yhteyttä"
         
@@ -37,12 +40,16 @@ class Info(commands.Cog):
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
         embed.set_footer(text=f"Pyynnön suoritti: {interaction.user.name}")
         
-        await interaction.response.send_message(embed=embed)
+        # Käytetään followupia, koska käytimme deferiä
+        await interaction.followup.send(embed=embed)
 
     # --- OHJE KOMENTO ---
     @app_commands.command(name="ohje", description="📖 Näytä listaus kaikista botin komennoista")
     async def help_command(self, interaction: discord.Interaction):
         """Generoi dynaamisen ohjevalikon käyttäjälle."""
+        
+        # Estetään "Unknown Interaction" -virhe varaamalla vastausvuoro
+        await interaction.response.defer()
         
         embed = discord.Embed(
             title="TeräsBot — Ohjekirja", 
@@ -85,10 +92,11 @@ class Info(commands.Cog):
             inline=False
         )
         
-        embed.set_footer(text="TeräsBot 2026 • Versio 2.6.0")
+        embed.set_footer(text="TeräsBot 2026 • Versio 2.6.1")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
-        await interaction.response.send_message(embed=embed)
+        # Lähetetään julkinen ohje
+        await interaction.followup.send(embed=embed)
 
         # --- KEHITTÄJÄTYÖKALUT (VAIN SINULLE) ---
         if interaction.user.id == self.owner_id:
@@ -104,6 +112,7 @@ class Info(commands.Cog):
                 inline=False
             )
             
+            # Lähetetään kehittäjäohje vain sinulle (ephemeral=True toimii followupillakin)
             await interaction.followup.send(embed=dev_embed, ephemeral=True)
 
 async def setup(bot):

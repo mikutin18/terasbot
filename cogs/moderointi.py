@@ -22,7 +22,7 @@ class Moderointi(commands.Cog):
     @app_commands.command(name="aseta_lokit", description="🛠️ Aseta kanava, johon ylläpidon lokit lähetetään")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_logs(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        if self.bot.db is not None:
+        if self.bot.config_col is not None:
             try:
                 await self.bot.config_col.update_one(
                     {"guild_id": interaction.guild_id},
@@ -61,21 +61,70 @@ class Moderointi(commands.Cog):
             embed.add_field(name="Syy", value=syy)
             
             await interaction.response.send_message(embed=embed)
-            
-            # Automaattinen lokitus, jos lokikanava on asetettu
-            config = await self.bot.config_col.find_one({"guild_id": interaction.guild_id})
-            if config and "log_channel_id" in config:
-                log_chan = interaction.guild.get_channel(config["log_channel_id"])
-                if log_chan:
-                    log_embed = discord.Embed(title="Log: Jäähy", color=0xff0000)
-                    log_embed.add_field(name="Kohde", value=jasen.mention)
-                    log_embed.add_field(name="Ylläpitäjä", value=interaction.user.mention)
-                    log_embed.add_field(name="Kesto", value=f"{minuutit} min")
-                    log_embed.add_field(name="Syy", value=syy)
-                    await log_chan.send(embed=log_embed)
-
         except Exception as e:
-            await interaction.response.send_message(f"❌ Virhe jäähyn asettamisessa: {e}", ephemeral=True)
+            await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
+
+    # 4. PORTTIKIELTO (BAN)
+    @app_commands.command(name="porttikielto", description="🔨 Anna käyttäjälle porttikielto")
+    @app_commands.checks.has_permissions(ban_members=True)
+    async def ban(self, interaction: discord.Interaction, kayttaja: discord.User, syy: str = "Ei syytä määritelty"):
+        if kayttaja.id == interaction.user.id:
+            return await interaction.response.send_message("❌ Et voi bännätä itseäsi.", ephemeral=True)
+        
+        try:
+            await interaction.guild.ban(kayttaja, reason=syy)
+            embed = discord.Embed(title="🔨 Porttikielto annettu", color=0xff0000)
+            embed.add_field(name="Kohde", value=f"{kayttaja.name} ({kayttaja.id})")
+            embed.add_field(name="Ylläpitäjä", value=interaction.user.name)
+            embed.add_field(name="Syy", value=syy)
+            await interaction.response.send_message(embed=embed)
+        except Exception as e:
+            await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
+
+    # 5. PORTTIKIELLON POISTO (UNBAN)
+    @app_commands.command(name="unban", description="🔓 Poista käyttäjän porttikielto")
+    @app_commands.checks.has_permissions(ban_members=True)
+    async def unban(self, interaction: discord.Interaction, kayttaja_id: str, syy: str = "Ei syytä määritelty"):
+        try:
+            user = await self.bot.fetch_user(int(kayttaja_id))
+            await interaction.guild.unban(user, reason=syy)
+            
+            embed = discord.Embed(title="🔓 Porttikielto poistettu", color=0x2ecc71)
+            embed.add_field(name="Kohde", value=f"{user.name} ({user.id})")
+            embed.add_field(name="Ylläpitäjä", value=interaction.user.name)
+            
+            await interaction.response.send_message(embed=embed)
+        except ValueError:
+            await interaction.response.send_message("❌ ID:n on oltava numeroita.", ephemeral=True)
+        except Exception as e:
+            await interaction.response.send_message(f"❌ Virhe: Käyttäjää ei löytynyt tai hänellä ei ole bännejä. `{e}`", ephemeral=True)
+
+    # 6. POTKUT (KICK)
+    @app_commands.command(name="potkut", description="👢 Potki käyttäjä palvelimelta")
+    @app_commands.checks.has_permissions(kick_members=True)
+    async def kick(self, interaction: discord.Interaction, jasen: discord.Member, syy: str = "Ei syytä määritelty"):
+        try:
+            await jasen.kick(reason=syy)
+            embed = discord.Embed(title="👢 Käyttäjä potkittu", color=0xf1c40f)
+            embed.add_field(name="Kohde", value=jasen.mention)
+            embed.add_field(name="Ylläpitäjä", value=interaction.user.mention)
+            embed.add_field(name="Syy", value=syy)
+            await interaction.response.send_message(embed=embed)
+        except Exception as e:
+            await interaction.response.send_message(f"❌ Virhe: {e}", ephemeral=True)
+
+    # 7. BÄNNILISTA
+    @app_commands.command(name="bannilista", description="📜 Näytä lista porttikiellon saaneista")
+    @app_commands.checks.has_permissions(ban_members=True)
+    async def banlist(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        bans = [entry async for entry in interaction.guild.bans(limit=10)]
+        
+        if not bans:
+            return await interaction.followup.send("Palvelimella ei ole voimassa olevia porttikieltoja.")
+        
+        teksti = "\n".join([f"• **{b.user.name}** (ID: {b.user.id}) - Syy: {b.reason}" for b in bans])
+        await interaction.followup.send(f"### Viimeisimmät porttikiellot:\n{teksti}")
 
 async def setup(bot):
     await bot.add_cog(Moderointi(bot))

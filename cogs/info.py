@@ -14,10 +14,10 @@ class Info(commands.Cog):
     async def status(self, interaction: discord.Interaction):
         """Näyttää botin viiveen ja tietokantayhteyksien tilan."""
         
-        # Kerrotaan Discordille, että vastaus on tulossa (estää timeoutin)
+        # Kerrotaan Discordille, että vastaus on tulossa (estää timeoutin Renderissä)
         await interaction.response.defer()
         
-        # Tarkistetaan tietokanta (is not None NotImplementedErrorin välttämiseksi)
+        # Tarkistetaan tietokanta
         db_status = "✅ Yhdistetty" if self.bot.db is not None else "❌ Ei yhteyttä"
         
         # Tarkistetaan AI
@@ -40,7 +40,6 @@ class Info(commands.Cog):
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
         embed.set_footer(text=f"Pyynnön suoritti: {interaction.user.name}")
         
-        # Käytetään followupia, koska käytimme deferiä
         await interaction.followup.send(embed=embed)
 
     # --- OHJE KOMENTO ---
@@ -48,7 +47,6 @@ class Info(commands.Cog):
     async def help_command(self, interaction: discord.Interaction):
         """Generoi dynaamisen ohjevalikon käyttäjälle."""
         
-        # Estetään "Unknown Interaction" -virhe varaamalla vastausvuoro
         await interaction.response.defer()
         
         embed = discord.Embed(
@@ -92,27 +90,29 @@ class Info(commands.Cog):
             inline=False
         )
         
-        embed.set_footer(text="TeräsBot 2026 • Versio 2.6.1")
+        embed.set_footer(text="TeräsBot 2026 • Versio 2.6.5 (Render Optimized)")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         # Lähetetään julkinen ohje
         await interaction.followup.send(embed=embed)
 
-        # --- KEHITTÄJÄTYÖKALUT (VAIN SINULLE) ---
+        # --- KEHITTÄJÄTYÖKALUT (VAIN TERÄSMIEHELLE) ---
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
                 title="🛠️ KEHITTÄJÄTYÖKALUT", 
-                description="Tämä paneeli näkyy vain sinulle, Teräsmies.",
+                description="Render-ympäristöön optimoidut diagnostiikkatyökalut.",
                 color=0x34495e
             )
             
             dev_embed.add_field(
-                name="Botin hallinta", 
-                value="`/restart`, `/reload`, `/sync`, `/broadcast`, `/stats` ", 
+                name="Diagnostiikka & Hallinta", 
+                value="`/stats`, `/db_check`, `/servulista`, `/broadcast` ", 
                 inline=False
             )
             
-            # Lähetetään kehittäjäohje vain sinulle (ephemeral=True toimii followupillakin)
+            dev_embed.set_footer(text="Vain sinä näet tämän viestin.")
+            
+            # Lähetetään vain kehittäjälle näkyvänä
             await interaction.followup.send(embed=dev_embed, ephemeral=True)
 
 async def setup(bot):

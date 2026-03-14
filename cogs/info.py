@@ -14,7 +14,7 @@ class Info(commands.Cog):
     async def status(self, interaction: discord.Interaction):
         """Näyttää botin viiveen ja tietokantayhteyksien tilan."""
         
-        # Tarkistetaan tietokanta (Käytetään "is not None" NotImplementedErrorin välttämiseksi)
+        # Tarkistetaan tietokanta (is not None NotImplementedErrorin välttämiseksi)
         db_status = "✅ Yhdistetty" if self.bot.db is not None else "❌ Ei yhteyttä"
         
         # Tarkistetaan AI
@@ -50,65 +50,60 @@ class Info(commands.Cog):
             color=0x2ecc71
         )
         
-        # --- JULKISET KOMENNOT ---
+        # --- MODEROINTI ---
         embed.add_field(
             name="🛡️ Moderointi & Hallinta", 
-            value="`/tyhjenna`, `/jaahy`, `/aseta_lokit`, `/aseta_tervetuloa` ", 
+            value="`/tyhjenna`, `/jaahy`, `/porttikielto`, `/unban`, `/potkut`, `/bannilista` ", 
             inline=False
         )
         
+        # --- ASETUKSET ---
+        embed.add_field(
+            name="🛠️ Järjestelmäasetukset", 
+            value="`/aseta_lokit`, `/aseta_tervetuloa`, `/aseta_raportit`, `/aseta_paivankysymys` ", 
+            inline=False
+        )
+        
+        # --- AI & YHTEISÖ ---
         embed.add_field(
             name="🤖 AI & Yhteisö", 
-            value="`/kysely`, `/tunnustus`, `/tikettipaneeli`, `/kysy` ", 
+            value="`/kysy`, `/aseta_ai_keskustelu`, `/tikettipaneeli`, `/synttarit` ", 
             inline=False
         )
         
+        # --- MUSIIKKI ---
         embed.add_field(
             name="🎵 Musiikki", 
             value="`/soita`, `/pysayta`, `/jono`, `/liity`, `/poistu` ", 
             inline=False
         )
         
+        # --- VIIHDE ---
         embed.add_field(
-            name="📺 Striimit", 
-            value="`/twitch lisaa`, `/twitch lista`, `/kick lista` ", 
+            name="🎲 Viihde & Striimit", 
+            value="`/vitsi`, `/noppa`, `/rakkausmittari`, `/twitch lisaa`, `/kick lista` ", 
             inline=False
         )
         
-        embed.add_field(
-            name="🎲 Viihde", 
-            value="`/rakkausmittari`, `/vitsi`, `/noppa`, `/ennustus` ", 
-            inline=False
-        )
-        
-        # Päivitetty versionumero
-        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.5.0")
+        embed.set_footer(text="TeräsBot 2026 • Versio 2.6.0")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
-        # Lähetetään julkinen ohje
         await interaction.response.send_message(embed=embed)
 
         # --- KEHITTÄJÄTYÖKALUT (VAIN SINULLE) ---
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
                 title="🛠️ KEHITTÄJÄTYÖKALUT", 
-                description="Tämä paneeli näkyy vain sinulle, Teräsmies.\nKäytä `/restart` päivittääksesi botin.",
+                description="Tämä paneeli näkyy vain sinulle, Teräsmies.",
                 color=0x34495e
             )
             
             dev_embed.add_field(
-                name="Hallinta", 
-                value="`/reload`, `/broadcast`, `/restart`, `/sync` ", 
-                inline=True
+                name="Botin hallinta", 
+                value="`/restart`, `/reload`, `/sync`, `/broadcast`, `/stats` ", 
+                inline=False
             )
             
-            dev_embed.add_field(
-                name="Diagnostiikka", 
-                value="`/status`, `/ping`, `/servulista`, `/blacklist` ", 
-                inline=True
-            )
-            
-            # Käytetään followupia, koska interaction.response on jo vastattu
             await interaction.followup.send(embed=dev_embed, ephemeral=True)
 
 async def setup(bot):

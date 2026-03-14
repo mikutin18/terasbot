@@ -4,6 +4,7 @@ from discord.ext import commands, tasks
 import datetime
 import os
 import json
+import asyncio
 from google import genai
 
 try:
@@ -14,9 +15,8 @@ except ImportError:
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Käytetään main.py:ssä jo alustettua AI-clientia jos mahdollista
-        # tai alustetaan uusi jos cog ladataan erikseen
-        self.client = bot.ai if hasattr(bot, 'ai') else None
+        # Käytetään main.py:ssä alustettua AI-clientia tai alustetaan uusi
+        self.client = getattr(bot, 'ai', None)
         self.model_name = "gemini-2.0-flash"
 
         if not self.client:
@@ -42,6 +42,7 @@ class AIToiminnot(commands.Cog):
         - Kysymys liittyy videopeleihin
         - Tee 4 vastausvaihtoehtoa
         - Vastaa pelkästään puhtaassa JSON-muodossa ilman markdown-koodeja
+        - Kieli: suomi
 
         Esimerkki:
         {
@@ -51,17 +52,15 @@ class AIToiminnot(commands.Cog):
         """
 
         try:
-            # Käytetään botin loopia, ettei AI-haku jäädytä koko bottia
-            response = await self.bot.loop.run_in_executor(
-                None,
-                lambda: self.client.models.generate_content(
-                    model=self.model_name, 
-                    contents=prompt
-                )
+            # Suoritetaan AI-haku asynkronisesti
+            response = await asyncio.to_thread(
+                self.client.models.generate_content,
+                model=self.model_name,
+                contents=prompt
             )
 
             text = response.text.strip()
-            # Puhdistetaan mahdolliset markdown-koodit jos AI niitä antaa
+            # Puhdistetaan markdown-koodit pois jos AI niitä antaa
             if "```json" in text:
                 text = text.split("```json")[1].split("```")[0].strip()
             elif "```" in text:
@@ -77,52 +76,58 @@ class AIToiminnot(commands.Cog):
     async def daily_loop(self):
         await self.bot.wait_until_ready()
         
+        # Varmistetaan että tietokanta on valmiina
+        if self.bot.config_col is None:
+            return
+
         # Aikavyöhykkeen hallinta
         if pytz:
             tz = pytz.timezone("Europe/Helsinki")
             now = datetime.datetime.now(tz)
         else:
+            # Varajärjestelmä jos pytz puuttuu
             now = datetime.datetime.utcnow() + datetime.timedelta(hours=2)
 
-        # Tarkistetaan onko kello 10:00 - 10:30 välillä
-        if now.hour == 10 and now.minute < 30:
-            # Haetaan kaikki palvelimet, joille kanava on asetettu
-            cursor = self.bot.config_col.find({"daily_q_channel": {"$exists": True}})
-            configs = await cursor.to_list(length=None)
-            
+        # Tarkistetaan onko kello 10:00 - 10:59 välillä
+        if now.hour == 10:
             today = now.strftime("%Y-%m-%d")
+            
+            try:
+                # Haetaan kaikki palvelimet, joille kanava on asetettu
+                cursor = self.bot.config_col.find({"daily_q_channel": {"$exists": True}})
+                configs = await cursor.to_list(length=None)
 
-            for config in configs:
-                # Estetään tuplapostaukset
-                if config.get("last_q_date") == today:
-                    continue
+                for config in configs:
+                    # Estetään tuplapostaukset samana päivänä
+                    if config.get("last_q_date") == today:
+                        continue
 
-                channel = self.bot.get_channel(int(config["daily_q_channel"]))
-                if not channel:
-                    continue
+                    guild = self.bot.get_guild(config.get("guild_id"))
+                    if not guild:
+                        continue
 
-                data = await self.generoi_kysymys()
-                if not data or "options" not in data:
-                    continue
+                    channel = guild.get_channel(int(config["daily_q_channel"]))
+                    if not channel:
+                        continue
 
-                question = data.get("question", "Virhe kysymyksen haussa")
-                options = data.get("options", [])
-                
-                if len(options) < 4:
-                    continue
+                    data = await self.generoi_kysymys()
+                    if not data or "options" not in data or len(data["options"]) < 4:
+                        continue
 
-                emojis = ["🇦", "🇧", "🇨", "🇩"]
-                options_text = "\n".join([f"{emojis[i]} {opt}" for i, opt in enumerate(options)])
+                    question = data["question"]
+                    options = data["options"]
 
-                embed = discord.Embed(
-                    title="🎮 Päivän Pelikysymys",
-                    description=f"### {question}\n\n{options_text}",
-                    color=0x9b59b6,
-                    timestamp=discord.utils.utcnow()
-                )
-                embed.set_footer(text="TeräsBot AI • Äänestä reaktioilla")
+                    emojis = ["🇦", "🇧", "🇨", "🇩"]
+                    options_text = "\n".join([f"{emojis[i]} {opt}" for i, opt in enumerate(options)])
 
-                try:
+                    embed = discord.Embed(
+                        title="🎮 Päivän Pelikysymys",
+                        description=f"## {question}\n\n{options_text}",
+                        color=0x9b59b6,
+                        timestamp=discord.utils.utcnow()
+                    )
+                    embed.set_footer(text="TeräsBot AI • Vastaa reaktioilla")
+
                     msg = await channel.send(embed=embed)
                     for e in emojis:
                         await msg.add_reaction(e)
@@ -132,19 +137,22 @@ class AIToiminnot(commands.Cog):
                         {"_id": config["_id"]},
                         {"$set": {"last_q_date": today}}
                     )
-                except Exception as e:
-                    print(f"❌ Virhe viestin lähetyksessä ({channel.guild.name}): {e}")
+            except Exception as e:
+                print(f"❌ Virhe päivän kysymyksen suorituksessa: {e}")
 
     # --- KOMENNOT ---
     @app_commands.command(name="aseta_paivankysymys", description="📍 Aseta kanava päivän pelikysymykselle")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_daily_q(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await self.bot.config_col.update_one(
-            {"guild_id": interaction.guild.id},
-            {"$set": {"daily_q_channel": str(kanava.id)}},
-            upsert=True
-        )
-        await interaction.response.send_message(f"✅ Päivän pelikysymys lähetetään kanavalle {kanava.mention} päivittäin!", ephemeral=True)
+        if self.bot.config_col is not None:
+            await self.bot.config_col.update_one(
+                {"guild_id": interaction.guild.id},
+                {"$set": {"daily_q_channel": str(kanava.id)}},
+                upsert=True
+            )
+            await interaction.response.send_message(f"✅ Päivän pelikysymys lähetetään tästä lähtien kanavalle {kanava.mention} klo 10:00!", ephemeral=True)
+        else:
+            await interaction.response.send_message("❌ Tietokantavirhe.", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

@@ -5,6 +5,7 @@ import psutil
 import time
 import datetime
 import sys
+import os
 
 class Admin(commands.Cog):
     def __init__(self, bot):
@@ -16,7 +17,7 @@ class Admin(commands.Cog):
     def is_owner(self, interaction: discord.Interaction):
         return interaction.user.id == self.owner_id
 
-    # --- RESTART KOMENTO (KORJATTU) ---
+    # --- RESTART KOMENTO ---
     @app_commands.command(name="restart", description="🔄 Käynnistä botti uudelleen")
     async def restart(self, interaction: discord.Interaction):
         if not self.is_owner(interaction):
@@ -24,22 +25,23 @@ class Admin(commands.Cog):
             
         await interaction.response.send_message("🔄 Käynnistetään uudelleen... Olen hetken pois linjoilta.", ephemeral=True)
         
-        # TÄSSÄ KORJAUS: 'is not None'
+        # Tallennetaan tieto restartista tietokantaan, jos yhteys on olemassa
         if self.bot.db is not None:
             try:
                 await self.bot.db.restart_info.update_one(
                     {"_id": "last_restart"},
-                    {"$set": {"channel_id": interaction.channel_id, "status": "restarting"}},
+                    {"$set": {"channel_id": interaction.channel_id, "time": datetime.datetime.now(), "status": "restarting"}},
                     upsert=True
                 )
             except Exception as e:
                 print(f"⚠️ Virhe restart-tietojen tallennuksessa: {e}")
         
-        # Suljetaan prosessi
+        # Suljetaan prosessi (Docker/PM2 käynnistää botin yleensä automaattisesti uudelleen)
         sys.exit()
 
     # --- MODUULIEN HALLINTA ---
     @app_commands.command(name="reload", description="🔄 Päivitä moduuli lennosta")
+    @app_commands.describe(moduuli="Moduulin nimi ilman .py päätettä")
     async def reload(self, interaction: discord.Interaction, moduuli: str):
         if not self.is_owner(interaction): return
         
@@ -47,7 +49,7 @@ class Admin(commands.Cog):
             await self.bot.reload_extension(f"cogs.{moduuli}")
             await interaction.response.send_message(f"✅ Moduuli `{moduuli}` päivitetty!", ephemeral=True)
         except Exception as e:
-            await interaction.response.send_message(f"❌ Virhe: `{e}`", ephemeral=True)
+            await interaction.response.send_message(f"❌ Virhe ladattaessa moduulia `{moduuli}`: \n```{e}```", ephemeral=True)
 
     # --- GLOBAALI TIEDOTUS ---
     @app_commands.command(name="broadcast", description="📢 Lähetä viesti kaikille palvelimille")
@@ -56,11 +58,21 @@ class Admin(commands.Cog):
         
         await interaction.response.defer(ephemeral=True)
         lahetetty = 0
-        embed = discord.Embed(title="📢 Ilmoitus", description=viesti, color=0xffd700)
+        embed = discord.Embed(
+            title="📢 Järjestelmäilmoitus", 
+            description=viesti, 
+            color=0xffd700,
+            timestamp=discord.utils.utcnow()
+        )
+        embed.set_footer(text="TeräsBot Kehittäjätiimi")
         
         for guild in self.bot.guilds:
             try:
-                target = guild.system_channel or next((x for x in guild.text_channels if x.permissions_for(guild.me).send_messages), None)
+                # Etsitään sopiva kanava: systeemikanava tai ensimmäinen tekstikanava
+                target = guild.system_channel
+                if not target or not target.permissions_for(guild.me).send_messages:
+                    target = next((x for x in guild.text_channels if x.permissions_for(guild.me).send_messages), None)
+                
                 if target:
                     await target.send(embed=embed)
                     lahetetty += 1
@@ -74,23 +86,34 @@ class Admin(commands.Cog):
     async def stats(self, interaction: discord.Interaction):
         if not self.is_owner(interaction): return
         
-        uptime = str(datetime.timedelta(seconds=int(time.time() - self.start_time)))
-        muisti = round(psutil.Process().memory_info().rss / 1024 / 1024, 2)
+        uptime_diff = int(time.time() - self.start_time)
+        uptime = str(datetime.timedelta(seconds=uptime_diff))
         
-        embed = discord.Embed(title="⚙️ Järjestelmän tila", color=0x34495e)
-        embed.add_field(name="🚀 Uptime", value=f"`{uptime}`")
-        embed.add_field(name="💾 RAM", value=f"`{muisti} MB`")
-        embed.add_field(name="📶 Viive", value=f"`{round(self.bot.latency * 1000)}ms`")
+        proc = psutil.Process()
+        muisti = round(proc.memory_info().rss / 1024 / 1024, 2)
+        cpu = psutil.cpu_percent(interval=0.1)
+        
+        embed = discord.Embed(title="⚙️ TeräsBot Diagnostiikka", color=0x34495e)
+        embed.add_field(name="🚀 Uptime", value=f"`{uptime}`", inline=True)
+        embed.add_field(name="💾 RAM", value=f"`{muisti} MB`", inline=True)
+        embed.add_field(name="⚡ CPU", value=f"`{cpu}%`", inline=True)
+        embed.add_field(name="📶 Viive", value=f"`{round(self.bot.latency * 1000)}ms`", inline=True)
+        embed.add_field(name="🏰 Palvelimet", value=f"`{len(self.bot.guilds)}`", inline=True)
+        embed.add_field(name="🐍 Python", value=f"`{sys.version.split()[0]}`", inline=True)
         
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     # --- SYNC KOMENTO ---
-    @app_commands.command(name="sync", description="🔄 Synkronoi komennot")
+    @app_commands.command(name="sync", description="🔄 Synkronoi komennot Discordiin")
     async def sync_cmd(self, interaction: discord.Interaction):
         if not self.is_owner(interaction): return
+        
         await interaction.response.defer(ephemeral=True)
-        await self.bot.tree.sync()
-        await interaction.followup.send("✅ Komennot synkronoitu!", ephemeral=True)
+        try:
+            synced = await self.bot.tree.sync()
+            await interaction.followup.send(f"✅ Synkronoitu {len(synced)} slash-komentoa!", ephemeral=True)
+        except Exception as e:
+            await interaction.followup.send(f"❌ Synkronointivirhe: `{e}`", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Admin(bot))

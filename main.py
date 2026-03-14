@@ -2,6 +2,7 @@ import discord
 from discord.ext import commands
 import os
 import asyncio
+import datetime
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 from google import genai
@@ -21,6 +22,8 @@ class TeräsBot(commands.Bot):
         self.db = None
         self.config_col = None
         self.ai = None
+        # Lisätään start_time uptimen seurantaa varten
+        self.start_time = datetime.datetime.now()
 
     async def setup_hook(self):
         # 1. MongoDB Alustus
@@ -63,55 +66,24 @@ class TeräsBot(commands.Bot):
     async def on_ready(self):
         print("---")
         print(f"🚀 {self.user} on nyt livenä!")
+        print(f"⏰ Käynnistyi: {self.start_time.strftime('%H:%M:%S')}")
         print("---")
         
-        # Odotetaan, että botti on täysin valmis ja välimuisti ladattu
+        # Odotetaan, että botti on täysin valmis
         await self.wait_until_ready()
-
-        # RESTART VAHVISTUS
-        if self.db is not None:
-            try:
-                restart_data = await self.db.restart_info.find_one({"_id": "last_restart"})
-                
-                if restart_data and restart_data.get("status") == "restarting":
-                    channel_id = restart_data.get("channel_id")
-                    
-                    # Yritetään hakea kanava muistista tai suoraan API:sta
-                    channel = self.get_channel(channel_id)
-                    if not channel:
-                        try:
-                            channel = await self.fetch_channel(channel_id)
-                        except:
-                            channel = None
-
-                    if channel:
-                        embed = discord.Embed(
-                            title="🤖 TeräsBot palasi!",
-                            description="✅ **Botti on käynnistynyt onnistuneesti uudelleen ja on taas käytettävissä.**",
-                            color=0x2ecc71
-                        )
-                        await channel.send(embed=embed)
-                    
-                    # Päivitetään tila, jotta viestiä ei lähetetä uudestaan vahingossa
-                    await self.db.restart_info.update_one(
-                        {"_id": "last_restart"}, 
-                        {"$set": {"status": "online"}}
-                    )
-            except Exception as e:
-                print(f"⚠️ Virhe restart-vahvistuksessa: {e}")
-
+        
+        # Asetetaan tila
         await self.change_presence(activity=discord.CustomActivity(name="🦾 /ohje"))
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        if self.db is None:
-            return True
-        bl_data = await self.db.blacklist.find_one({"user_id": interaction.user.id})
-        if bl_data:
-            await interaction.response.send_message("🚫 Olet estetty käyttämästä tätä bottia.", ephemeral=True)
-            return False
+        # Blacklist-tarkistus
+        if self.db is not None:
+            bl_data = await self.db.blacklist.find_one({"user_id": interaction.user.id})
+            if bl_data:
+                await interaction.response.send_message("🚫 Olet estetty käyttämästä tätä bottia.", ephemeral=True)
+                return False
         return True
 
 if __name__ == "__main__":
     bot = TeräsBot()
     bot.run(os.getenv("DISCORD_TOKEN"))
-

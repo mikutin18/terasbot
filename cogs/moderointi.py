@@ -18,7 +18,7 @@ class Moderointi(commands.Cog):
         deleted = await interaction.channel.purge(limit=maara)
         await interaction.followup.send(f"✅ Poistettu {len(deleted)} viestiä.")
 
-    # 2. LOKIKANAVAN ASETTAMINEN (UUSI)
+    # 2. LOKIKANAVAN ASETTAMINEN
     @app_commands.command(name="aseta_lokit", description="🛠️ Aseta kanava, johon ylläpidon lokit lähetetään")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_logs(self, interaction: discord.Interaction, kanava: discord.TextChannel):
@@ -26,13 +26,13 @@ class Moderointi(commands.Cog):
             try:
                 await self.bot.config_col.update_one(
                     {"guild_id": interaction.guild_id},
-                    {"$set": {"log_channel_id": str(kanava.id)}},
+                    {"$set": {"log_channel_id": kanava.id}},
                     upsert=True
                 )
                 
                 embed = discord.Embed(
                     title="✅ Lokit käytössä",
-                    description=f"Tästä lähtien viestien muokkaukset, poistot ja liittymiset lokitetaan kanavalle: {kanava.mention}",
+                    description=f"Tästä lähtien moderointitoiminnot lokitetaan kanavalle: {kanava.mention}",
                     color=0x2ecc71
                 )
                 await interaction.response.send_message(embed=embed, ephemeral=True)
@@ -61,20 +61,21 @@ class Moderointi(commands.Cog):
             embed.add_field(name="Syy", value=syy)
             
             await interaction.response.send_message(embed=embed)
+            
+            # Automaattinen lokitus, jos lokikanava on asetettu
+            config = await self.bot.config_col.find_one({"guild_id": interaction.guild_id})
+            if config and "log_channel_id" in config:
+                log_chan = interaction.guild.get_channel(config["log_channel_id"])
+                if log_chan:
+                    log_embed = discord.Embed(title="Log: Jäähy", color=0xff0000)
+                    log_embed.add_field(name="Kohde", value=jasen.mention)
+                    log_embed.add_field(name="Ylläpitäjä", value=interaction.user.mention)
+                    log_embed.add_field(name="Kesto", value=f"{minuutit} min")
+                    log_embed.add_field(name="Syy", value=syy)
+                    await log_chan.send(embed=log_embed)
+
         except Exception as e:
             await interaction.response.send_message(f"❌ Virhe jäähyn asettamisessa: {e}", ephemeral=True)
-
-    # 4. TERVETULOKANAVAN ASETTAMINEN
-    @app_commands.command(name="aseta_tervetuloa", description="👋 Aseta kanava, jonne tervetuloviestit lähetetään")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def set_welcome(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        if self.bot.db is not None:
-            await self.bot.config_col.update_one(
-                {"guild_id": interaction.guild_id},
-                {"$set": {"welcome_channel_id": str(kanava.id)}},
-                upsert=True
-            )
-            await interaction.response.send_message(f"✅ Tervetulokanava asetettu: {kanava.mention}", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Moderointi(bot))

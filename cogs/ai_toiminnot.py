@@ -47,7 +47,7 @@ class AIToiminnot(commands.Cog):
         historia.append({"role": "user", "parts": [{"text": kayttaja_viesti}]})
         historia.append({"role": "model", "parts": [{"text": ai_vastaus}]})
         
-        if len(historia) > self.muisti_raja * 2: # Kerrotaan kahdella (käyttäjä + botti)
+        if len(historia) > self.muisti_raja * 2:
             historia = historia[-(self.muisti_raja * 2):]
             
         await self.bot.db.ai_muisti.update_one(
@@ -107,17 +107,20 @@ class AIToiminnot(commands.Cog):
     async def ask(self, interaction: discord.Interaction, kysymys: str):
         await interaction.response.defer()
         
+        # --- LOKITUS ---
+        lokit_cog = self.bot.get_cog('Lokit')
+        if lokit_cog:
+            await lokit_cog.log_ai_usage(interaction, kysymys)
+        
         historia = await self.hae_muisti(interaction.user.id)
         
         try:
-            # Käytetään chat-ominaisuutta historian kanssa
             chat = self.client.chats.create(model=self.model_name, history=historia)
             response = await asyncio.to_thread(chat.send_message, kysymys)
             vastaus = response.text
 
             await self.tallenna_muisti(interaction.user.id, kysymys, vastaus)
 
-            # Discord pituusrajoitus (2000 merkkiä)
             if len(vastaus) > 2000:
                 await interaction.followup.send(vastaus[:1990] + "...")
             else:

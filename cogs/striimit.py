@@ -35,6 +35,7 @@ class Striimit(commands.Cog):
 
     async def generoi_hype(self, nimi, peli, otsikko):
         """Pyytää Geminiltä lyhyen ja innostavan ilmoitustekstin."""
+        # Tarkistetaan onko AI alustettu botin main.py tiedostossa
         if not hasattr(self.bot, 'ai') or self.bot.ai is None:
             return f"🔔 **{nimi}** on nyt livenä!"
 
@@ -45,9 +46,10 @@ class Striimit(commands.Cog):
         )
 
         try:
+            # Käytetään vakaata mallia 1.5-flash jotta vältetään 404 virheet
             response = await asyncio.to_thread(
                 self.bot.ai.models.generate_content,
-                model="gemini-2.0-flash-001",
+                model="gemini-1.5-flash",
                 contents=prompt
             )
             return response.text.strip()
@@ -87,7 +89,7 @@ class Striimit(commands.Cog):
             try:
                 async with aiohttp.ClientSession() as session:
                     async with session.get(url, headers=headers) as resp:
-                        if resp.status == 401: # Token vanhentunut
+                        if resp.status == 401:
                             await self.hae_token()
                             continue
                             
@@ -98,7 +100,6 @@ class Striimit(commands.Cog):
                             is_now_live = user_l in current_live
                             was_live = db_status.get(user_l, {}).get("is_live", False)
                             
-                            # Etsitään jäsen roolia varten
                             member = discord.utils.find(lambda m: user_l in m.display_name.lower(), guild.members)
 
                             # 1. STRIIMI ALKOI
@@ -108,7 +109,7 @@ class Striimit(commands.Cog):
 
                                 embed = discord.Embed(
                                     title=f"🔴 {s['user_name']} aloitti lähetyksen!",
-                                    description=f"### {s['title']}",
+                                    description=f"**{s['title']}**",
                                     url=f"https://twitch.tv/{user_l}",
                                     color=0x9146FF,
                                     timestamp=discord.utils.utcnow()
@@ -145,13 +146,12 @@ class Striimit(commands.Cog):
                                     
                                 db_status[user_l] = {"is_live": False, "msg_id": None}
 
-                        # Päivitetään välimuisti tietokantaan
                         await self.bot.config_col.update_one(
                             {"guild_id": guild_id},
                             {"$set": {"live_cache": db_status}}
                         )
             except Exception as e:
-                print(f"⚠️ Twitch-silmukan virhe: {e}")
+                print(f"⚠️ Twitch-virhe: {e}")
 
     @tarkista_striimit.before_loop
     async def before_tarkista(self):

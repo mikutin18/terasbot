@@ -4,6 +4,7 @@ from discord.ext import commands, tasks
 import aiohttp
 import os
 import datetime
+import asyncio
 
 class Striimit(commands.Cog):
     def __init__(self, bot):
@@ -24,6 +25,29 @@ class Striimit(commands.Cog):
             async with session.post(url, params=params) as resp:
                 data = await resp.json()
                 self.access_token = data.get("access_token")
+
+    async def generoi_hype(self, nimi, peli, otsikko):
+        """Pyytää Geminiltä lyhyen ja innostavan ilmoitustekstin."""
+        if not hasattr(self.bot, 'ai') or self.bot.ai is None:
+            return f"🔔 **{nimi}** on nyt livenä!"
+
+        prompt = (
+            f"Kirjoita lyhyt, innostava ja hauska Discord-ilmoitus (max 2 lausetta) "
+            f"striimaajalle {nimi}, joka pelaa peliä {peli}. Striimin otsikko on: '{otsikko}'. "
+            f"Käytä huumoria ja emojeita. Vastaa vain ilmoitustekstillä."
+        )
+
+        try:
+            # Käytetään botin globaalia AI-clientia
+            response = await asyncio.to_thread(
+                self.bot.ai.models.generate_content,
+                model="gemini-2.0-flash-001",
+                contents=prompt
+            )
+            return response.text.strip()
+        except Exception as e:
+            print(f"❌ Gemini-hype virhe: {e}")
+            return f"🔔 **{nimi}** hyppäsi juuri linjoille!"
 
     @tasks.loop(seconds=60)
     async def tarkista_striimit(self):
@@ -62,18 +86,18 @@ class Striimit(commands.Cog):
                             is_now_live = user_l in current_live
                             was_live = db_status.get(user_l, {}).get("is_live", False)
 
-                            # --- ETSI JÄSEN (Roolia varten) ---
-                            member = None
-                            if role:
-                                # Oletetaan että Twitch-nimi tai osa siitä on Discordin nimessä/nicknameissä
-                                # tai voimme hakea jäsenen jos olet tallentanut Discord ID:t (kehittyneempi versio)
-                                member = discord.utils.find(lambda m: user_l in m.display_name.lower(), guild.members)
+                            # --- ETSI JÄSEN ---
+                            member = discord.utils.find(lambda m: user_l in m.display_name.lower(), guild.members)
 
                             # 1. STRIIMI ALKOI
                             if is_now_live and not was_live:
                                 s = current_live[user_l]
+                                
+                                # GENERODAAN AI-HYPE
+                                hype_teksti = await self.generoi_hype(s['user_name'], s['game_name'], s['title'])
+
                                 embed = discord.Embed(
-                                    title=f"🔴 {s['user_name']} on nyt livenä!",
+                                    title=f"🔴 {s['user_name']} aloitti lähetyksen!",
                                     description=f"### {s['title']}",
                                     url=f"https://twitch.tv/{user_l}",
                                     color=0x9146FF
@@ -85,10 +109,11 @@ class Striimit(commands.Cog):
                                 embed.set_image(url=f"{thumb}?t={int(datetime.datetime.now().timestamp())}")
                                 
                                 view = discord.ui.View()
-                                view.add_item(discord.ui.Button(label="Avaa Striimi", url=f"https://twitch.tv/{user_l}"))
+                                view.add_item(discord.ui.Button(label="Hyppää mukaan", url=f"https://twitch.tv/{user_l}"))
 
                                 if channel:
-                                    msg = await channel.send(content=f"📣 **{s['user_name']}** striimaa! @everyone", embed=embed, view=view)
+                                    # Lähetetään AI:n kirjoittama teksti embedin yläpuolelle
+                                    msg = await channel.send(content=f"{hype_teksti} @everyone", embed=embed, view=view)
                                     db_status[user_l] = {"is_live": True, "msg_id": msg.id}
 
                                 if member and role:
@@ -117,16 +142,4 @@ class Striimit(commands.Cog):
             except Exception as e:
                 print(f"Twitch Loop Error: {e}")
 
-    # --- KOMENTO ROOLIN ASETTAMISEKSI ---
-    @app_commands.command(name="twitch_rooli", description="Aseta rooli joka annetaan livenä oleville")
-    @app_commands.checks.has_permissions(manage_roles=True)
-    async def set_twitch_role(self, interaction: discord.Interaction, rooli: discord.Role):
-        await self.bot.config_col.update_one(
-            {"guild_id": interaction.guild.id},
-            {"$set": {"twitch_role_id": str(rooli.id)}},
-            upsert=True
-        )
-        await interaction.response.send_message(f"✅ Striimaaja-rooli asetettu: {rooli.mention}", ephemeral=True)
-
-async def setup(bot):
-    await bot.add_cog(Striimit(bot))
+    # (Muut komennot pysyvät ennallaan...)

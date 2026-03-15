@@ -15,16 +15,19 @@ except ImportError:
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Käytetään main.py:ssä alustettua AI-clientia tai alustetaan uusi
+        # Käytetään main.py:ssä alustettua AI-clientia
         self.client = getattr(bot, 'ai', None)
-        self.model_name = "gemini-2.0-flash"
+        # PÄIVITETTY MALLI (vakaa versio 2026)
+        self.model_name = "gemini-2.0-flash-001"
 
         if not self.client:
             api_key = os.getenv("GEMINI_API_KEY")
             if api_key:
-                self.client = genai.Client(api_key=api_key)
-            else:
-                print("⚠️ GEMINI_API_KEY puuttuu AIToiminnot-moduulista!")
+                try:
+                    self.client = genai.Client(api_key=api_key)
+                    print("✅ AI-Client alustettu moduulissa.")
+                except Exception as e:
+                    print(f"❌ AI-Client alustusvirhe: {e}")
 
         self.daily_loop.start()
 
@@ -41,7 +44,7 @@ class AIToiminnot(commands.Cog):
         Säännöt:
         - Kysymys liittyy videopeleihin
         - Tee 4 vastausvaihtoehtoa
-        - Vastaa pelkästään puhtaassa JSON-muodossa ilman markdown-koodeja
+        - Vastaa pelkästään puhtaassa JSON-muodossa
         - Kieli: suomi
 
         Esimerkki:
@@ -59,7 +62,11 @@ class AIToiminnot(commands.Cog):
                 contents=prompt
             )
 
+            if not response or not response.text:
+                return None
+
             text = response.text.strip()
+            
             # Puhdistetaan markdown-koodit pois jos AI niitä antaa
             if "```json" in text:
                 text = text.split("```json")[1].split("```")[0].strip()
@@ -68,7 +75,7 @@ class AIToiminnot(commands.Cog):
 
             return json.loads(text)
         except Exception as e:
-            print(f"❌ AI-generointivirhe: {e}")
+            print(f"❌ AI-generointivirhe (Kysymys): {e}")
             return None
 
     # --- AUTOMAATTINEN LOOP ---
@@ -77,7 +84,7 @@ class AIToiminnot(commands.Cog):
         await self.bot.wait_until_ready()
         
         # Varmistetaan että tietokanta on valmiina
-        if self.bot.config_col is None:
+        if not hasattr(self.bot, 'config_col') or self.bot.config_col is None:
             return
 
         # Aikavyöhykkeen hallinta
@@ -85,7 +92,6 @@ class AIToiminnot(commands.Cog):
             tz = pytz.timezone("Europe/Helsinki")
             now = datetime.datetime.now(tz)
         else:
-            # Varajärjestelmä jos pytz puuttuu
             now = datetime.datetime.utcnow() + datetime.timedelta(hours=2)
 
         # Tarkistetaan onko kello 10:00 - 10:59 välillä
@@ -128,15 +134,19 @@ class AIToiminnot(commands.Cog):
                     )
                     embed.set_footer(text="TeräsBot AI • Vastaa reaktioilla")
 
-                    msg = await channel.send(embed=embed)
-                    for e in emojis:
-                        await msg.add_reaction(e)
+                    try:
+                        msg = await channel.send(embed=embed)
+                        for e in emojis:
+                            await msg.add_reaction(e)
 
-                    # Merkitään päivä suoritetuksi tälle palvelimelle
-                    await self.bot.config_col.update_one(
-                        {"_id": config["_id"]},
-                        {"$set": {"last_q_date": today}}
-                    )
+                        # Merkitään päivä suoritetuksi tälle palvelimelle
+                        await self.bot.config_col.update_one(
+                            {"guild_id": guild.id},
+                            {"$set": {"last_q_date": today}}
+                        )
+                    except Exception as send_error:
+                        print(f"⚠️ Viestin lähetysvirhe: {send_error}")
+
             except Exception as e:
                 print(f"❌ Virhe päivän kysymyksen suorituksessa: {e}")
 

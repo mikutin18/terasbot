@@ -13,6 +13,10 @@ class Info(commands.Cog):
         
         db_status = "✅ Yhdistetty" if self.bot.db is not None else "❌ Katkos"
         ai_status = "✅ Valmiina" if hasattr(self.bot, 'ai') and self.bot.ai is not None else "⚠️ Ei alustettu"
+        
+        # Tarkistetaan onko muistimoduuli ladattu
+        muisti_status = "🧠 Aktiivinen" if self.bot.get_cog('AIToiminnot') else "🔴 Pois päältä"
+        
         ping = round(self.bot.latency * 1000)
         
         embed = discord.Embed(
@@ -24,7 +28,8 @@ class Info(commands.Cog):
         embed.add_field(name="Viive", value=f"📡 {ping}ms", inline=True)
         embed.add_field(name="Ympäristö", value="🚀 Render Pro", inline=True)
         embed.add_field(name="MongoDB", value=db_status, inline=False)
-        embed.add_field(name="Gemini AI", value=ai_status, inline=False)
+        embed.add_field(name="Gemini AI", value=ai_status, inline=True)
+        embed.add_field(name="AI-Muisti", value=muisti_status, inline=True)
         
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
         embed.set_footer(text=f"Kysely: {interaction.user.name}")
@@ -41,60 +46,58 @@ class Info(commands.Cog):
             color=0x2ecc71
         )
         
-        # --- MODEROINTI ---
+        # --- MODEROINTI & LOKIT ---
         embed.add_field(
-            name="🛡️ Moderointi", 
-            value="`/tyhjenna`, `/jaahy`, `/porttikielto`, `/unban`, `/potkut` ", 
+            name="🛡️ Moderointi & Hallinta", 
+            value="`/tyhjenna`, `/jaahy`, `/porttikielto`, `/aseta_lokit`, `/aseta_paivankysymys`", 
             inline=False
         )
         
-        # --- STRIIMIT (UUSI!) ---
+        # --- AI-TOIMINNOT (PÄIVITETTY) ---
+        embed.add_field(
+            name="🤖 Tekoäly (Gemini 2.0)", 
+            value="`/kysy` (muistaa keskustelun), `/mista_puhutaan`, `/unohda`, `/testaa_kysymys` ", 
+            inline=False
+        )
+        
+        # --- STRIIMIT ---
         embed.add_field(
             name="📺 Twitch-automaatio", 
             value="`/twitch_kanava`, `/twitch_lisaa`, `/twitch_poista`, `/twitch_lista` ", 
             inline=False
         )
         
-        # --- AI & YHTEISÖ ---
-        embed.add_field(
-            name="🤖 AI & Yhteisö", 
-            value="`/kysy`, `/tikettipaneeli`, `/synttarit`, `/aseta_tervetuloa` ", 
-            inline=False
-        )
-        
-        # --- MUSIIKKI ---
+        # --- MUSIIKKI (PÄIVITETTY) ---
         embed.add_field(
             name="🎵 Musiikki", 
-            value="`/soita`, `/pysayta`, `/jono`, `/liity`, `/poistu` ", 
+            value="`/soita` (päivittää statuksen), `/pysayta`, `/jono`, `/liity`, `/poistu` ", 
             inline=False
         )
         
-        # --- VIIHDE ---
+        # --- YHTEISÖ & VIIHDE ---
         embed.add_field(
-            name="🎲 Viihde", 
-            value="`/vitsi`, `/noppa`, `/rakkausmittari` ", 
+            name="🎲 Viihde & Yhteisö", 
+            value="`/vitsi`, `/noppa`, `/rakkausmittari`, `/synttarit`, `/tikettipaneeli` ", 
             inline=False
         )
         
-        embed.set_footer(text="TeräsBot 2026 • Versio 2.7.0 (Pro)")
+        embed.set_footer(text="TeräsBot 2026 • Versio 2.8.0 (Pro)")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         await interaction.followup.send(embed=embed)
 
-        # --- KEHITTÄJÄTYÖKALUT (VAIN TERÄSMIEHELLE) ---
+        # --- KEHITTÄJÄTYÖKALUT (VAIN OMISTAJALLE) ---
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
                 title="🛠️ KEHITTÄJÄPANEELI (Pro)", 
-                description="Vain sinulle näkyvät diagnostiikkatyökalut.",
+                description="Diagnostiikkatyökalut näkyvät vain sinulle.",
                 color=0x00ffcc
             )
-            
             dev_embed.add_field(
                 name="Hallinta", 
                 value="`/stats`, `/db_check`, `/servulista`, `/broadcast` ", 
                 inline=False
             )
-            
             await interaction.followup.send(embed=dev_embed, ephemeral=True)
 
 async def setup(bot):

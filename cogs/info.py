@@ -46,31 +46,31 @@ class Info(commands.Cog):
             color=0x2ecc71
         )
         
-        # --- MODEROINTI & LOKIT ---
+        # --- HALLINTA & MODEROINTI ---
         embed.add_field(
-            name="🛡️ Moderointi & Hallinta", 
-            value="`/tyhjenna`, `/jaahy`, `/porttikielto`, `/aseta_lokit`, `/aseta_paivankysymys`", 
+            name="🛡️ Hallinta & Moderointi", 
+            value="`/tyhjenna`, `/jaahy`, `/porttikielto`, `/aseta_lokit`, `/aseta_paivankysymys` ", 
             inline=False
         )
         
-        # --- AI-TOIMINNOT (PÄIVITETTY) ---
+        # --- AI-TOIMINNOT ---
         embed.add_field(
             name="🤖 Tekoäly (Gemini 2.0)", 
-            value="`/kysy` (muistaa keskustelun), `/mista_puhutaan`, `/unohda`, `/testaa_kysymys` ", 
+            value="`/kysy` (AI-muisti), `/mista_puhutaan`, `/unohda`, `/testaa_kysymys` ", 
             inline=False
         )
         
-        # --- STRIIMIT ---
+        # --- STRIIMIT (LISÄTTY twitch_rooli) ---
         embed.add_field(
             name="📺 Twitch-automaatio", 
-            value="`/twitch_kanava`, `/twitch_lisaa`, `/twitch_poista`, `/twitch_lista` ", 
+            value="`/twitch_kanava`, `/twitch_rooli`, `/twitch_lisaa`, `/twitch_poista`, `/twitch_lista` ", 
             inline=False
         )
         
-        # --- MUSIIKKI (PÄIVITETTY) ---
+        # --- MUSIIKKI ---
         embed.add_field(
             name="🎵 Musiikki", 
-            value="`/soita` (päivittää statuksen), `/pysayta`, `/jono`, `/liity`, `/poistu` ", 
+            value="`/soita`, `/pysayta`, `/jono`, `/liity`, `/poistu` ", 
             inline=False
         )
         
@@ -81,12 +81,12 @@ class Info(commands.Cog):
             inline=False
         )
         
-        embed.set_footer(text="TeräsBot 2026 • Versio 2.8.0 (Pro)")
+        embed.set_footer(text="TeräsBot 2026 • Versio 2.8.5 (Pro)")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         await interaction.followup.send(embed=embed)
 
-        # --- KEHITTÄJÄTYÖKALUT (VAIN OMISTAJALLE) ---
+        # --- KEHITTÄJÄTYÖKALUT ---
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
                 title="🛠️ KEHITTÄJÄPANEELI (Pro)", 

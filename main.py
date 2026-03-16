@@ -37,12 +37,15 @@ class TeräsBot(commands.Bot):
             except Exception as e:
                 print(f"❌ MongoDB virhe: {e}")
 
-        # 2. Gemini AI Alustus
+        # 2. Gemini AI Alustus (KORJATTU v1-versiolla)
         ai_key = os.getenv("GEMINI_API_KEY")
         if ai_key:
             try:
-                self.ai = genai.Client(api_key=ai_key)
-                print("✅ Gemini AI alustettu.")
+                self.ai = genai.Client(
+                    api_key=ai_key,
+                    http_options={'api_version': 'v1'}
+                )
+                print("✅ Gemini AI alustettu (v1).")
             except Exception as e:
                 print(f"❌ AI-virhe: {e}")
 
@@ -74,6 +77,25 @@ class TeräsBot(commands.Bot):
         
         # Asetetaan tila
         await self.change_presence(activity=discord.CustomActivity(name="🦾 /ohje"))
+
+        # Suoritetaan Hype-generointi käynnistyksen yhteydessä
+        await self.generoi_hype()
+
+    async def generoi_hype(self):
+        """Luo käynnistysviestin tekoälyllä ilman 404-virhettä."""
+        if not self.ai:
+            return
+
+        try:
+            # Käytetään asyncio.to_thread, jotta bot ei jäädy odotellessa
+            response = await asyncio.to_thread(
+                self.ai.models.generate_content,
+                model="gemini-1.5-flash",
+                contents="Kirjoita lyhyt, suomenkielinen ja energinen 'Hype'-tervehdys botin käynnistymisen kunniaksi!"
+            )
+            print(f"✨ Hype-viesti: {response.text}")
+        except Exception as e:
+            print(f"❌ Hype-generointi epäonnistui: {e}")
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         # Blacklist-tarkistus

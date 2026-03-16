@@ -14,7 +14,6 @@ class Striimit(commands.Cog):
         self.access_token = None
         self.sent_notifications = {}
         
-        # Käynnistetään looppi
         self.twitch_loop.start()
 
     def cog_unload(self):
@@ -40,29 +39,43 @@ class Striimit(commands.Cog):
             print(f"❌ Virhe tokenin haussa: {e}")
 
     async def generoi_hype(self, nimi, peli, otsikko):
-        # Käytetään botin yhteistä AI-clientia ja mallia
+        """Generoi optimoidun ja lyhyen striimi-ilmoituksen."""
         if not hasattr(self.bot, 'ai') or self.bot.ai is None:
-            return f"🔔 **{nimi}** on nyt livenä!"
+            return f"🔔 **{nimi}** on livenä: {peli}!"
 
+        # Optimoitu ja tiukka ohjeistus
         prompt = (
-            f"Kirjoita yksi todella innostava ja lyhyt Discord-ilmoitus suomeksi. "
-            f"Käyttäjä {nimi} pelaa peliä {peli}. Striimin otsikko: '{otsikko}'. "
-            f"Käytä emojeita ja vastaa yhdellä lauseella."
+            f"Kirjoita yksi erittäin lyhyt ja sähäkkä Discord-ilmoitus suomeksi.\n"
+            f"Striimaaja: {nimi}\n"
+            f"Peli: {peli}\n"
+            f"Otsikko: '{otsikko}'\n\n"
+            f"OHJEET:\n"
+            f"1. Poimi otsikosta tärkeimmät asiat (esim. arvonta, uusi peli, subathon).\n"
+            f"2. Pituus maksimissaan 120 merkkiä.\n"
+            f"3. Käytä 1-2 aiheeseen sopivaa emojia.\n"
+            f"4. Vastaa VAIN ilmoitustekstillä."
         )
         
         try:
-            # Käytetään dynaamista mallia main.py:stä
             response = await asyncio.to_thread(
                 self.bot.ai.models.generate_content,
                 model=self.bot.ai_malli,
-                contents=prompt
+                contents=prompt,
+                config={
+                    'temperature': 0.8,
+                    'max_output_tokens': 60
+                }
             )
+            
             if response and response.text:
-                return response.text.strip()
+                # Poistetaan mahdolliset AI:n lisäämät lainausmerkit
+                hype_teksti = response.text.strip().replace('"', '')
+                return hype_teksti
+                
         except Exception as e:
             print(f"❌ Striimi-hype epäonnistui: {e}")
         
-        return f"🔥 **{nimi}** on nyt livenä! Pelaamassa: **{peli}**. Tervetuloa mukaan! 🚀"
+        return f"🔥 **{nimi}** on livenä! Pelaamassa: **{peli}**. Tule mukaan! 🚀"
 
     @tasks.loop(minutes=3)
     async def twitch_loop(self):

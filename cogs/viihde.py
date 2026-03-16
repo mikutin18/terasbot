@@ -8,26 +8,42 @@ class Viihde(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="vitsi", description="🤣 AI-vitsi")
+    @app_commands.command(name="vitsi", description="🤣 Pyydä tekoälyä kertomaan vitsi")
     async def vitsi(self, interaction: discord.Interaction):
         await interaction.response.defer()
-        if self.bot.ai:
-            res = await asyncio.to_thread(self.bot.ai.models.generate_content, model="gemini-1.5-flash", contents="Kerro lyhyt suomi-vitsi.")
-            return await interaction.followup.send(f"🤖 {res.text.strip()}")
-        await interaction.followup.send("Vitsit loppu.")
+        if self.bot.ai is None:
+            return await interaction.followup.send("🤖 Vitsit on peruttu (AI ei vastaa).")
 
-    @app_commands.command(name="ennustus", description="🔮 AI-ennustus")
+        try:
+            response = await asyncio.to_thread(
+                self.bot.ai.models.generate_content,
+                model=self.bot.ai_malli,
+                contents="Kerro yksi lyhyt ja hauska suomenkielinen vitsi."
+            )
+            await interaction.followup.send(f"🤣 **Vitsi:**\n{response.text.strip()}")
+        except Exception as e:
+            await interaction.followup.send(f"⚠️ Vitsi-generaattori petti: {e}")
+
+    @app_commands.command(name="ennustus", description="🔮 Anna tekoälyn ennustaa tulevaisuutesi")
     async def ennustus(self, interaction: discord.Interaction, kysymys: str):
         await interaction.response.defer()
-        if self.bot.ai:
-            res = await asyncio.to_thread(self.bot.ai.models.generate_content, model="gemini-1.5-flash", contents=f"Ennusta lyhyesti: {kysymys}")
-            return await interaction.followup.send(f"🔮 {res.text.strip()}")
-        await interaction.followup.send("Pallo on rikki.")
+        if self.bot.ai is None:
+            return await interaction.followup.send("🔮 Pallo on sumea juuri nyt.")
 
-    @app_commands.command(name="rakkausmittari", description="💖 Rakkausmittari")
-    async def love(self, interaction: discord.Interaction, kohde: discord.Member):
-        p = random.randint(0, 100)
-        await interaction.response.send_message(f"💖 {interaction.user.name} + {kohde.name} = **{p}%**")
+        try:
+            response = await asyncio.to_thread(
+                self.bot.ai.models.generate_content,
+                model=self.bot.ai_malli,
+                contents=f"Toimi mystisenä ennustajana. Vastaa lyhyesti ja arvoituksellisesti tähän: {kysymys}"
+            )
+            await interaction.followup.send(f"🔮 **Ennustus:**\n{response.text.strip()}")
+        except Exception as e:
+            await interaction.followup.send(f"⚠️ Ennustus epäonnistui: {e}")
+
+    @app_commands.command(name="noppa", description="🎲 Heitä noppaa")
+    async def noppa(self, interaction: discord.Interaction):
+        tulos = random.randint(1, 6)
+        await interaction.response.send_message(f"🎲 Nopan silmäluvuksi tuli: **{tulos}**")
 
 async def setup(bot):
     await bot.add_cog(Viihde(bot))

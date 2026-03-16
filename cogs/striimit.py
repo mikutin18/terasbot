@@ -30,64 +30,55 @@ class Striimit(commands.Cog):
         self.twitch_loop.cancel()
 
     async def get_access_token(self):
-        """Hakee Twitch Access Tokenin täysin puhtaana pyyntönä."""
-        # PAKOTETTU PUHDAS URL
+        """Hakee Twitch Access Tokenin."""
         url = "https://id.twitch.tv/oauth2/token"
-        
-        # Puhdistetaan ID ja Secret varmuuden vuoksi
-        cid = str(self.client_id).strip()
-        csec = str(self.client_secret).strip()
-        
         data = {
-            "client_id": cid,
-            "client_secret": csec,
+            "client_id": str(self.client_id).strip(),
+            "client_secret": str(self.client_secret).strip(),
             "grant_type": "client_credentials"
         }
-        
         try:
             async with aiohttp.ClientSession() as session:
-                # Käytetään data= parametria params= sijaan, tämä on varmempi Twitchille
                 async with session.post(url, data=data) as resp:
                     if resp.status == 200:
                         res_json = await resp.json()
                         self.access_token = res_json.get("access_token")
                         print("🔑 Twitch Access Token päivitetty onnistuneesti.")
                     else:
-                        err_text = await resp.text()
-                        print(f"❌ Twitch-auth virhe: {resp.status} - {err_text}")
+                        print(f"❌ Twitch-auth virhe: {resp.status}")
         except Exception as e:
-            print(f"❌ Kriittinen virhe tokenin haussa: {e}")
+            print(f"❌ Virhe tokenin haussa: {e}")
 
     async def generoi_hype(self, nimi, peli, otsikko):
-        """Luo hype-tekstin kokeillen eri mallinimiä (404-suojaus)."""
+        """Luo hype-tekstin kokeillen eri mallinimiä."""
         if not self.client:
             return f"🔔 **{nimi}** on nyt livenä!"
 
-        prompt = f"Kirjoita innostava Discord-ilmoitus: {nimi} pelaa {peli}. Otsikko: '{otsikko}'. Vastaa lyhyesti suomeksi."
+        prompt = (
+            f"Kirjoita yksi innostava ja lyhyt Discord-ilmoitus suomeksi. "
+            f"Striimaaja {nimi} pelaa peliä {peli}. Otsikko: '{otsikko}'. "
+            f"Käytä emojeita ja vastaa vain yhdellä lauseella."
+        )
         
-        # Kokeillaan eri nimivariaatioita joita API saattaa vaatia
-        for model_variant in ["gemini-1.5-flash", "models/gemini-1.5-flash"]:
+        for model_name in ["gemini-1.5-flash", "models/gemini-1.5-flash"]:
             try:
                 response = await asyncio.to_thread(
                     self.client.models.generate_content,
-                    model=model_variant,
+                    model=model_name,
                     contents=prompt
                 )
-                return response.text.strip()
-            except Exception as e:
-                if "404" in str(e):
-                    continue
-                print(f"❌ Gemini-virhe: {e}")
+                if response and response.text:
+                    return response.text.strip()
+            except Exception:
+                continue
         
-        return f"🔔 **{nimi}** on livenä! Pelaamassa: **{peli}**"
+        return f"🔥 **{nimi}** on livenä! Pelaamassa: **{peli}**. Tule mukaan! 🚀"
 
     @tasks.loop(minutes=3)
     async def twitch_loop(self):
         await self.bot.wait_until_ready()
-        
         if not self.access_token:
             await self.get_access_token()
-
         if not self.access_token or not hasattr(self.bot, 'config_col'):
             return
 
@@ -99,8 +90,7 @@ class Striimit(commands.Cog):
         async for config in cursor:
             guild_id = config.get("guild_id")
             channel = self.bot.get_channel(int(config["twitch_channel"]))
-            if not channel:
-                continue
+            if not channel: continue
 
             headers = {
                 "Client-ID": self.client_id,
@@ -121,8 +111,14 @@ class Striimit(commands.Cog):
                                     s = streams[0]
                                     if self.sent_notifications.get(key) != s['id']:
                                         hype = await self.generoi_hype(s['user_name'], s['game_name'], s['title'])
-                                        embed = discord.Embed(title=hype, url=f"https://twitch.tv/{user}", color=0x6441a5)
+                                        embed = discord.Embed(
+                                            title=hype, 
+                                            url=f"https://twitch.tv/{user}", 
+                                            color=0x6441a5,
+                                            timestamp=discord.utils.utcnow()
+                                        )
                                         embed.add_field(name="Peli", value=s['game_name'] or "Muu", inline=True)
+                                        embed.add_field(name="Katsojat", value=str(s['viewer_count']), inline=True)
                                         t_url = s['thumbnail_url'].replace("{width}", "1280").replace("{height}", "720")
                                         embed.set_image(url=f"{t_url}?t={int(datetime.datetime.now().timestamp())}")
                                         await channel.send(embed=embed)
@@ -134,26 +130,36 @@ class Striimit(commands.Cog):
                 except Exception as e:
                     print(f"❌ Virhe seurannassa ({user}): {e}")
 
-    # Komennot
-    tw_grp = app_commands.Group(name="twitch", description="Twitch-asetukset")
+    # --- KOMENNOT PALAUTETTU MUOTOON /TWITCH ---
+    tw_grp = app_commands.Group(name="twitch", description="TeräsBotin Twitch-asetukset")
 
-    @tw_grp.command(name="aseta_kanava", description="Aseta ilmoituskanava")
+    @tw_grp.command(name="aseta_kanava", description="📍 Aseta ilmoituskanava")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"twitch_channel": str(kanava.id)}}, upsert=True)
-        await interaction.response.send_message(f"✅ Kanava: {kanava.mention}")
+        await interaction.response.send_message(f"✅ Kanava asetettu: {kanava.mention}")
 
-    @tw_grp.command(name="lisää", description="Lisää striimaaja")
+    @tw_grp.command(name="lisää", description="➕ Lisää striimaaja seurantaan")
     @app_commands.checks.has_permissions(administrator=True)
     async def add_u(self, interaction: discord.Interaction, käyttäjä: str):
-        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$addToSet": {"twitch_users": käyttäjä.lower().strip()}}, upsert=True)
-        await interaction.response.send_message(f"✅ Lisätty: {käyttäjä}")
+        u = käyttäjä.lower().strip()
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$addToSet": {"twitch_users": u}}, upsert=True)
+        await interaction.response.send_message(f"✅ **{u}** lisätty seurantaan!")
 
-    @tw_grp.command(name="poista", description="Poista striimaaja")
+    @tw_grp.command(name="poista", description="➖ Poista striimaaja")
     @app_commands.checks.has_permissions(administrator=True)
     async def rem_u(self, interaction: discord.Interaction, käyttäjä: str):
-        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$pull": {"twitch_users": käyttäjä.lower().strip()}})
-        await interaction.response.send_message(f"❌ Poistettu: {käyttäjä}")
+        u = käyttäjä.lower().strip()
+        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$pull": {"twitch_users": u}})
+        await interaction.response.send_message(f"❌ **{u}** poistettu seurannasta.")
+
+    @tw_grp.command(name="lista", description="📜 Näytä kaikki seurattavat")
+    async def list_u(self, interaction: discord.Interaction):
+        config = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
+        users = config.get("twitch_users", []) if config else []
+        if not users:
+            return await interaction.response.send_message("Ei seurattavia striimaajia.")
+        await interaction.response.send_message(f"📺 **Seurannassa:**\n" + "\n".join([f"• {u}" for u in users]))
 
 async def setup(bot):
     await bot.add_cog(Striimit(bot))

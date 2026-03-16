@@ -16,17 +16,15 @@ class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.client = getattr(bot, 'ai', None)
-        # KORJATTU: Pelkkä mallinimi ilman etuliitteitä
-        self.model_name = "gemini-1.5-flash" 
         self.muisti_raja = 10
 
         if not self.client:
             api_key = os.getenv("GEMINI_API_KEY")
             if api_key:
                 try:
-                    # Pakotetaan v1-rajapinta
-                    self.client = genai.Client(api_key=api_key, http_options={'api_version': 'v1'})
-                    print("✅ AI-Client alustettu AIToiminnot-moduulissa (v1).")
+                    # Alustetaan ilman kiinteää versiopakotusta, jos se aiheutti aiemmin häikkää
+                    self.client = genai.Client(api_key=api_key)
+                    print("✅ AI-Client alustettu (AIToiminnot).")
                 except Exception as e:
                     print(f"❌ AI-Client alustusvirhe: {e}")
 
@@ -52,15 +50,23 @@ class AIToiminnot(commands.Cog):
     async def generoi_kysymys(self):
         if not self.client: return None
         prompt = "Luo suomenkielinen päivän pelikysymys JSON: {\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
-        try:
-            response = await asyncio.to_thread(self.client.models.generate_content, model=self.model_name, contents=prompt)
-            text = response.text.strip()
-            if "```json" in text:
-                text = text.split("```json")[1].split("```")[0].strip()
-            return json.loads(text)
-        except Exception as e:
-            print(f"❌ AI-kysymysvirhe: {e}")
-            return {"question": "Minkä pelisarjan päähenkilö on Master Chief?", "options": ["Halo", "Metroid", "Doom", "Mass Effect"]}
+        
+        # Kokeillaan eri mallinimiä peräkkäin jos tulee 404
+        mallit = ["gemini-1.5-flash", "models/gemini-1.5-flash", "gemini-1.5-flash-latest"]
+        
+        for malli in mallit:
+            try:
+                response = await asyncio.to_thread(self.client.models.generate_content, model=malli, contents=prompt)
+                text = response.text.strip()
+                if "```json" in text:
+                    text = text.split("```json")[1].split("```")[0].strip()
+                return json.loads(text)
+            except Exception as e:
+                if "404" in str(e):
+                    continue
+                print(f"❌ Kysymysvirhe ({malli}): {e}")
+        
+        return {"question": "Minkä pelisarjan päähenkilö on Master Chief?", "options": ["Halo", "Metroid", "Doom", "Mass Effect"]}
 
     @tasks.loop(minutes=30)
     async def daily_loop(self):
@@ -86,15 +92,23 @@ class AIToiminnot(commands.Cog):
     async def ask(self, interaction: discord.Interaction, kysymys: str):
         await interaction.response.defer()
         historia = await self.hae_muisti(interaction.user.id)
-        try:
-            chat = self.client.chats.create(model=self.model_name, history=historia)
-            response = await asyncio.to_thread(chat.send_message, kysymys)
-            vastaus = response.text
+        
+        mallit = ["gemini-1.5-flash", "models/gemini-1.5-flash"]
+        vastaus = None
+        
+        for malli in mallit:
+            try:
+                chat = self.client.chats.create(model=malli, history=historia)
+                response = await asyncio.to_thread(chat.send_message, kysymys)
+                vastaus = response.text
+                break
+            except Exception as e:
+                if "404" in str(e): continue
+                vastaus = "⚠️ Tekniikka pätkii, yritä hetken päästä uudelleen."
+        
+        if vastaus:
             await self.tallenna_muisti(interaction.user.id, kysymys, vastaus)
             await interaction.followup.send(vastaus[:2000])
-        except Exception as e:
-            print(f"❌ Kysy-virhe: {e}")
-            await interaction.followup.send("⚠️ Yhteysvirhe tekoälyyn.")
 
     @app_commands.command(name="unohda", description="🧹 Tyhjennä AI-muistisi")
     async def clear_memory(self, interaction: discord.Interaction):

@@ -17,16 +17,17 @@ class AIToiminnot(commands.Cog):
         self.bot = bot
         self.client = getattr(bot, 'ai', None)
         
-        # KORJATTU: Lisätty 'models/' etuliite, joka ratkaisee 404-virheen
-        self.model_name = "models/gemini-1.5-flash" 
+        # KORJATTU: Standardi mallinimi (v1-version kanssa ei vaadi models/ etuliitettä välttämättä, mutta tämä on varma)
+        self.model_name = "gemini-1.5-flash" 
         self.muisti_raja = 10  # Kuinka monta viestiä muistetaan per käyttäjä
 
         if not self.client:
             api_key = os.getenv("GEMINI_API_KEY")
             if api_key:
                 try:
-                    self.client = genai.Client(api_key=api_key)
-                    print("✅ AI-Client alustettu AIToiminnot-moduulissa.")
+                    # KORJATTU: Pakotetaan api_version='v1' vakauden takaamiseksi
+                    self.client = genai.Client(api_key=api_key, http_options={'api_version': 'v1'})
+                    print("✅ AI-Client alustettu AIToiminnot-moduulissa (v1).")
                 except Exception as e:
                     print(f"❌ AI-Client alustusvirhe: {e}")
 
@@ -81,7 +82,6 @@ class AIToiminnot(commands.Cog):
             )
             text = response.text.strip()
             
-            # Puhdistetaan Markdown-koodiblokit pois
             if "```json" in text:
                 text = text.split("```json")[1].split("```")[0].strip()
             elif "```" in text:
@@ -130,7 +130,6 @@ class AIToiminnot(commands.Cog):
     async def ask(self, interaction: discord.Interaction, kysymys: str):
         await interaction.response.defer()
         
-        # Lokitus (jos käytössä)
         lokit_cog = self.bot.get_cog('Lokit')
         if lokit_cog:
             try: await lokit_cog.log_ai_usage(interaction, kysymys)
@@ -139,7 +138,6 @@ class AIToiminnot(commands.Cog):
         historia = await self.hae_muisti(interaction.user.id)
         
         try:
-            # Käytetään chat-sessiota historian hallintaan
             chat = self.client.chats.create(model=self.model_name, history=historia)
             response = await asyncio.to_thread(chat.send_message, kysymys)
             vastaus = response.text

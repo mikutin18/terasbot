@@ -10,21 +10,7 @@ from google import genai
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.client = getattr(bot, 'ai', None)
         self.muisti_raja = 10
-
-        if not self.client:
-            api_key = os.getenv("GEMINI_API_KEY")
-            if api_key:
-                try:
-                    # Alustetaan uusi google-genai Client (v1)
-                    self.client = genai.Client(
-                        api_key=api_key,
-                        http_options={'api_version': 'v1'}
-                    )
-                    print("✅ AI-toiminnot: Client alustettu (v1).")
-                except Exception as e:
-                    print(f"❌ AI-Client virhe: {e}")
 
         if not self.daily_loop.is_running():
             self.daily_loop.start()
@@ -33,56 +19,119 @@ class AIToiminnot(commands.Cog):
         self.daily_loop.cancel()
 
     async def hae_muisti(self, user_id):
-        if not hasattr(self.bot, 'db'): return []
+        if not hasattr(self.bot, 'db') or self.bot.db is None: 
+            return []
         data = await self.bot.db.ai_muisti.find_one({"user_id": user_id})
         return data.get("historia", []) if data else []
 
     async def tallenna_muisti(self, user_id, viesti, vastaus):
-        if not hasattr(self.bot, 'db'): return
+        if not hasattr(self.bot, 'db') or self.bot.db is None: 
+            return
         hist = await self.hae_muisti(user_id)
         hist.append({"role": "user", "parts": [{"text": viesti}]})
         hist.append({"role": "model", "parts": [{"text": vastaus}]})
-        if len(hist) > self.muisti_raja * 2: hist = hist[-20:]
-        await self.bot.db.ai_muisti.update_one({"user_id": user_id}, {"$set": {"historia": hist}}, upsert=True)
+        if len(hist) > self.muisti_raja * 2: 
+            hist = hist[-20:]
+        await self.bot.db.ai_muisti.update_one(
+            {"user_id": user_id}, 
+            {"$set": {"historia": hist}}, 
+            upsert=True
+        )
 
     async def generoi_kysymys(self):
-        if not self.client: 
+        """Luo peliaiheisen kysymyksen AI:lla."""
+        if not hasattr(self.bot, 'ai') or self.bot.ai is None:
             return None
         
         prompt = "Luo suomenkielinen päivän peliaiheinen kysymys. Vastaa VAIN JSON-muodossa: {\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
         
         try:
-            # Käytetään asyncio.to_thread, jotta bot ei jäädy odottaessa
             response = await asyncio.to_thread(
-                self.client.models.generate_content,
+                self.bot.ai.models.generate_content,
                 model="gemini-1.5-flash",
                 contents=prompt
             )
-            
-            if not response or not response.text:
-                return None
-                
             text = response.text.strip()
-            
-            # Poistetaan mahdolliset markdown-koodiblokit (```json ... ```)
             if text.startswith("```"):
                 text = text.strip("`").replace("json", "", 1).strip()
-            
             return json.loads(text)
-            
         except Exception as e:
             print(f"❌ Virhe kysymyksen generoinnissa: {e}")
             return None
 
+    @app_commands.command(name="aseta_kysymyskanava", description="⚙️ Aseta kanava päivän pelikysymyksille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_kanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        if self.bot.db is None:
+            return await interaction.response.send_message("❌ Tietokantayhteyttä ei löydy.", ephemeral=True)
+
+        await self.bot.db.config.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"kysymys_kanava": kanava.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Päivän kysymykset lähetetään jatkossa kanavalle {kanava.mention}", ephemeral=True)
+
+    @app_commands.command(name="testaa_kysymys", description="🧪 Lähetä testi-kysymys tälle kanavalle heti")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_kysymys(self, interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True)
+        
+        data = await self.generoi_kysymys()
+        if not data:
+            return await interaction.followup.send("❌ Kysymyksen generointi epäonnistui.")
+
+        embed = discord.Embed(
+            title="🕹️ TESTI: Päivän Pelikysymys",
+            description=f"**{data['question']}**",
+            color=discord.Color.green()
+        )
+        options_text = "\n".join([f"{i+1}️⃣ {opt}" for i, opt in enumerate(data['options'])])
+        embed.add_field(name="Vaihtoehdot:", value=options_text, inline=False)
+        
+        viesti = await interaction.channel.send(embed=embed)
+        reaktiot = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
+        for emoji in reaktiot[:len(data['options'])]:
+            await viesti.add_reaction(emoji)
+            
+        await interaction.followup.send("✅ Testikysymys lähetetty!", ephemeral=True)
+
+    @app_commands.command(name="kysy", description="🤖 Keskustele tekoälyn kanssa")
+    async def kysy(self, interaction: discord.Interaction, kysymys: str):
+        await interaction.response.defer()
+        if not hasattr(self.bot, 'ai') or self.bot.ai is None:
+            return await interaction.followup.send("❌ AI ei ole käytettävissä.")
+
+        try:
+            response = await asyncio.to_thread(
+                self.bot.ai.models.generate_content,
+                model="gemini-1.5-flash",
+                contents=kysymys
+            )
+            vastaus = response.text.strip()
+            await self.tallenna_muisti(interaction.user.id, kysymys, vastaus)
+            await interaction.followup.send(vastaus[:2000])
+        except Exception as e:
+            await interaction.followup.send(f"⚠️ Virhe: {e}")
+
     @tasks.loop(hours=24)
     async def daily_loop(self):
-        """Tämä suoritetaan kerran päivässä."""
-        # Tähän voi lisätä kanavan ID:n, jonne haluat kysymyksen
-        # kanava = self.bot.get_channel(KANAVA_ID_TÄHÄN)
-        # if kanava:
-        #     data = await self.generoi_kysymys()
-        #     # Lähetyslogiikka...
-        pass
+        if self.bot.db is None: return
+        data = await self.generoi_kysymys()
+        if not data: return
+
+        cursor = self.bot.db.config.find({"kysymys_kanava": {"$exists": True}})
+        async for config in cursor:
+            channel = self.bot.get_channel(config.get("kysymys_kanava"))
+            if channel:
+                try:
+                    embed = discord.Embed(title="🕹️ Päivän Pelikysymys", description=f"**{data['question']}**", color=discord.Color.blue())
+                    options_text = "\n".join([f"{i+1}️⃣ {opt}" for i, opt in enumerate(data['options'])])
+                    embed.add_field(name="Vaihtoehdot:", value=options_text, inline=False)
+                    viesti = await channel.send(embed=embed)
+                    for emoji in ["1️⃣", "2️⃣", "3️⃣", "4️⃣"][:len(data['options'])]:
+                        await viesti.add_reaction(emoji)
+                except: pass
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

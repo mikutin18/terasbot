@@ -5,30 +5,16 @@ import aiohttp
 import os
 import asyncio
 import datetime
-from google import genai
 
 class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Yritetään hakea botin yhteinen client tai luodaan uusi v1-pakotuksella
-        self.client = getattr(bot, 'ai', None)
         self.client_id = os.getenv("TWITCH_CLIENT_ID")
         self.client_secret = os.getenv("TWITCH_CLIENT_SECRET")
         self.access_token = None
         self.sent_notifications = {}
-
-        if not self.client:
-            api_key = os.getenv("GEMINI_API_KEY")
-            if api_key:
-                try:
-                    self.client = genai.Client(
-                        api_key=api_key,
-                        http_options={'api_version': 'v1'}
-                    )
-                    print("✅ Striimit: AI-Client alustettu (v1).")
-                except Exception as e:
-                    print(f"❌ Striimit: AI-alustusvirhe: {e}")
-
+        
+        # Käynnistetään looppi
         self.twitch_loop.start()
 
     def cog_unload(self):
@@ -54,7 +40,8 @@ class Striimit(commands.Cog):
             print(f"❌ Virhe tokenin haussa: {e}")
 
     async def generoi_hype(self, nimi, peli, otsikko):
-        if not self.client:
+        # Käytetään botin yhteistä AI-clientia ja mallia
+        if not hasattr(self.bot, 'ai') or self.bot.ai is None:
             return f"🔔 **{nimi}** on nyt livenä!"
 
         prompt = (
@@ -64,15 +51,16 @@ class Striimit(commands.Cog):
         )
         
         try:
+            # Käytetään dynaamista mallia main.py:stä
             response = await asyncio.to_thread(
-                self.client.models.generate_content,
-                model="gemini-1.5-flash",
+                self.bot.ai.models.generate_content,
+                model=self.bot.ai_malli,
                 contents=prompt
             )
             if response and response.text:
                 return response.text.strip()
         except Exception as e:
-            print(f"❌ Hype-generointi epäonnistui: {e}")
+            print(f"❌ Striimi-hype epäonnistui: {e}")
         
         return f"🔥 **{nimi}** on nyt livenä! Pelaamassa: **{peli}**. Tervetuloa mukaan! 🚀"
 
@@ -89,7 +77,9 @@ class Striimit(commands.Cog):
         
         async for config in cursor:
             guild_id = config.get("guild_id")
-            channel = self.bot.get_channel(int(config["twitch_channel"]))
+            try:
+                channel = self.bot.get_channel(int(config["twitch_channel"]))
+            except: continue
             if not channel: continue
 
             headers = {

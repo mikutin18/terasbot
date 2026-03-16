@@ -17,7 +17,7 @@ class AIToiminnot(commands.Cog):
             api_key = os.getenv("GEMINI_API_KEY")
             if api_key:
                 try:
-                    # KORJAUS: Pakotetaan v1-versio
+                    # PAKOTETTU v1
                     self.client = genai.Client(
                         api_key=api_key,
                         http_options={'api_version': 'v1'}
@@ -26,7 +26,8 @@ class AIToiminnot(commands.Cog):
                 except Exception as e:
                     print(f"❌ AI-Client virhe: {e}")
 
-        self.daily_loop.start()
+        if not self.daily_loop.is_running():
+            self.daily_loop.start()
 
     def cog_unload(self):
         self.daily_loop.cancel()
@@ -46,6 +47,7 @@ class AIToiminnot(commands.Cog):
 
     async def generoi_kysymys(self):
         if not self.client: return None
+        # Varmistetaan promptin lainausmerkit
         prompt = "Luo suomenkielinen päivän peliaiheinen kysymys. Vastaa VAIN JSON-muodossa: {\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
         try:
             response = await asyncio.to_thread(
@@ -56,3 +58,4 @@ class AIToiminnot(commands.Cog):
             text = response.text.strip()
             if "
 http://googleusercontent.com/immersive_entry_chip/0
+Haluatko, että katsotaan vielä se `/kysy`-komennon toimivuus, kun olet saanut nämä sisään? 🦾🚀

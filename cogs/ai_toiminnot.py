@@ -16,22 +16,23 @@ class AIToiminnot(commands.Cog):
 
     async def generoi_kysymys(self):
         """Generoi kysymyksen tekoälyllä ja puhdistaa JSON-vastauksen."""
-        if self.bot.ai is None: 
+        if not hasattr(self.bot, 'ai') or self.bot.ai is None: 
             return None
             
         prompt = (
-            "Luo suomenkielinen peliaiheinen kysymys neljällä vaihtoehdolla. "
-            "Vastaa VAIN JSON-muodossa, ei muuta tekstiä tai selityksiä: "
+            "Luo suomenkielinen peliaiheinen kysymys neljällä vaihtoehdolla.\n"
+            "Vastaa VAIN JSON-muodossa:\n"
             "{\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
         )
         
         try:
-            # Asetetaan 15 sekunnin takaraja AI-vastaukselle
+            # Käytetään dynaamista mallia ja lyhyttä aikarajaa
             response = await asyncio.wait_for(
                 asyncio.to_thread(
                     self.bot.ai.models.generate_content,
                     model=self.bot.ai_malli,
-                    contents=prompt
+                    contents=prompt,
+                    config={'max_output_tokens': 150, 'temperature': 0.7}
                 ), timeout=15.0)
 
             text = response.text.strip()
@@ -42,9 +43,7 @@ class AIToiminnot(commands.Cog):
                 end = text.rfind("}") + 1
                 text = text[start:end]
             
-            # Poistetaan mahdolliset markdown-koodiblokit jos niitä jäi
             text = text.replace("```json", "").replace("```", "").strip()
-            
             return json.loads(text)
         except Exception as e:
             print(f"❌ Kysymysvirhe ({self.bot.ai_malli}): {e}")
@@ -52,19 +51,22 @@ class AIToiminnot(commands.Cog):
 
     @app_commands.command(name="kysy", description="🤖 Keskustele tekoälyn kanssa")
     async def kysy(self, interaction: discord.Interaction, kysymys: str):
-        await interaction.response.defer()
+        await interaction.response.defer(thinking=True)
         if self.bot.ai is None:
             return await interaction.followup.send("❌ AI-yhteyttä ei ole muodostettu.")
+        
         try:
             response = await asyncio.wait_for(
                 asyncio.to_thread(
                     self.bot.ai.models.generate_content,
                     model=self.bot.ai_malli,
                     contents=kysymys
-                ), timeout=20.0)
+                ), timeout=25.0)
+            
+            # Käytetään followupia deferin jälkeen
             await interaction.followup.send(response.text.strip()[:2000])
         except asyncio.TimeoutError:
-            await interaction.followup.send("⚠️ Tekoälyltä kesti liian kauan vastata. Yritä uudelleen.")
+            await interaction.followup.send("⚠️ Tekoälyltä kesti liian kauan vastata.")
         except Exception as e:
             await interaction.followup.send(f"⚠️ Virhe keskustelussa: {e}")
 
@@ -73,6 +75,7 @@ class AIToiminnot(commands.Cog):
     async def aseta_kanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         if self.bot.config_col is None:
             return await interaction.response.send_message("❌ DB-yhteyttä ei ole.", ephemeral=True)
+        
         await self.bot.config_col.update_one(
             {"guild_id": interaction.guild.id},
             {"$set": {"kysymys_kanava": kanava.id}},
@@ -83,13 +86,13 @@ class AIToiminnot(commands.Cog):
     @app_commands.command(name="testaa_kysymys", description="🧪 Lähetä testi-kysymys heti")
     @app_commands.checks.has_permissions(administrator=True)
     async def testaa_kysymys(self, interaction: discord.Interaction):
-        # TÄRKEÄÄ: Defer antaa botille 15min aikaa vastata
-        await interaction.response.defer()
+        # TÄRKEÄÄ: Tämä estää "Sovellus ei vastannut" -virheen
+        await interaction.response.defer(thinking=True)
         
         data = await self.generoi_kysymys()
         
         if not data or 'question' not in data:
-            return await interaction.followup.send(f"❌ Kysymyksen generointi epäonnistui. AI antoi epäkelpoa dataa.")
+            return await interaction.followup.send(f"❌ Kysymyksen generointi epäonnistui. AI oli liian hidas tai antoi huonoa dataa.")
 
         embed = discord.Embed(
             title="🕹️ Päivän Pelikysymys",
@@ -100,9 +103,10 @@ class AIToiminnot(commands.Cog):
         embed.add_field(name="Vaihtoehdot:", value=options_text, inline=False)
         embed.set_footer(text="Vastaa reagoimalla vastaavaan numeroon!")
         
+        # Followup on pakollinen deferin jälkeen
         msg = await interaction.followup.send(embed=embed)
         
-        # Lisätään reaktiot
+        # Lisätään reaktiot (msg on nyt WebhookMessage-objekti, johon voi lisätä reaktioita)
         emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
         for i in range(len(data['options'])):
             await msg.add_reaction(emojis[i])

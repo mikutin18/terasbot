@@ -17,49 +17,55 @@ class AIToiminnot(commands.Cog):
         self.daily_loop.cancel()
 
     async def generoi_kysymys(self):
-        """Generoi kysymyksen tekoälyllä ja siivoaa vastauksen aggressiivisesti."""
+        """Generoi kysymyksen ja korjaa jopa katkenneen JSON-rakenteen lennosta."""
         if not hasattr(self.bot, 'ai') or self.bot.ai is None: 
             return None
             
         prompt = (
-            "Luo suomenkielinen peliaiheinen kysymys ja 4 vastausvaihtoehtoa.\n"
-            "PALAUTA VAIN PUHDAS JSON-OBJEKTI. Älä selitä. Älä käytä markdown-koodiblokkeja.\n"
-            "MUOTO: {\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
+            "Luo LYHYT suomenkielinen peliaiheinen kysymys ja 4 vastausvaihtoehtoa.\n"
+            "PALAUTA VAIN PUHDAS JSON-OBJEKTI ILMAN SELITYSTÄ:\n"
+            "{\"question\": \"...\", \"options\": [\"...\", \"...\", \"...\", \"...\"]}"
         )
         
         try:
-            # Käytetään erittäin matalaa temperaturea ja sallitaan tarpeeksi tokeneita
+            # Käytetään matalaa temperaturea vakauden vuoksi
             response = await asyncio.wait_for(
                 asyncio.to_thread(
                     self.bot.ai.models.generate_content,
                     model=self.bot.ai_malli,
                     contents=prompt,
                     config={
-                        'temperature': 0.0,  # Täysin looginen, vähiten virheitä
-                        'max_output_tokens': 300
+                        'temperature': 0.1,
+                        'max_output_tokens': 150 # Lyhyt vastaus ei katkea niin helposti
                     }
                 ), timeout=15.0)
 
-            raw_text = response.text.strip()
+            text = response.text.strip()
             
-            # 1. Etsitään JSON-rakenne tekstin seasta regeksillä (varmuuden vuoksi)
-            match = re.search(r'\{.*\}', raw_text, re.DOTALL)
-            if not match:
-                print(f"⚠️ AI ei palauttanut JSON-rakennetta: {raw_text[:100]}")
-                return None
+            # 1. JSON-siivous: Poimitaan vain aaltosulkeiden välinen sisältö
+            if "{" in text:
+                text = text[text.find("{"):]
+                
+                # 2. Hätäkorjaus: Jos AI jätti tekstin auki (kuten lokissasi näkyi)
+                # Lisätään puuttuvat lainausmerkit ja sulkeet
+                if text.count('"') % 2 != 0:
+                    text += '"'
+                if "]" not in text:
+                    text += ']}'
+                if "}" not in text:
+                    text += '}'
             
-            clean_json = match.group(0)
-            
-            # 2. Yritetään standardia JSON-lukua
+            # 3. Yritetään standardia JSON-lukua
             try:
-                return json.loads(clean_json)
+                return json.loads(text)
             except json.JSONDecodeError:
-                # 3. Jos JSON on rikki (esim. unterminated string), yritetään ast.literal_evalia
-                # Se sietää paremmin heittomerkkejä
+                # 4. Varajärjestelmä: ast.literal_eval on joustavampi heittomerkkien kanssa
                 try:
-                    return ast.literal_eval(clean_json)
+                    # Poistetaan mahdolliset vaaralliset kontrollimerkit ennen evaluointia
+                    clean_text = re.sub(r'[\x00-\x1F\x7F]', '', text)
+                    return ast.literal_eval(clean_text)
                 except:
-                    print(f"❌ JSON-korjaus epäonnistui. Teksti oli: {clean_json}")
+                    print(f"❌ JSON-kriittinen virhe. Teksti oli: {text}")
                     return None
                 
         except Exception as e:
@@ -107,7 +113,7 @@ class AIToiminnot(commands.Cog):
         data = await self.generoi_kysymys()
         
         if not data or 'question' not in data:
-            return await interaction.followup.send("❌ Kysymyksen generointi epäonnistui. AI antoi virheellistä koodia.")
+            return await interaction.followup.send("❌ Kysymyksen generointi epäonnistui. AI antoi katkelmallista dataa.")
 
         embed = discord.Embed(
             title="🕹️ Päivän Pelikysymys",
@@ -121,7 +127,7 @@ class AIToiminnot(commands.Cog):
         msg = await interaction.followup.send(embed=embed)
         
         emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
-        for i in range(len(data['options'])):
+        for i in range(len(data.get('options', []))):
             if i < 4:
                 await msg.add_reaction(emojis[i])
 

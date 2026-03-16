@@ -1,6 +1,7 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
+import datetime
 
 class Info(commands.Cog):
     def __init__(self, bot):
@@ -11,14 +12,27 @@ class Info(commands.Cog):
     async def status(self, interaction: discord.Interaction):
         await interaction.response.defer()
         
+        # Dynaamiset tilatarkistukset
         db_status = "✅ Yhdistetty" if self.bot.db is not None else "❌ Katkos"
-        ai_status = "✅ Valmiina" if hasattr(self.bot, 'ai') and self.bot.ai is not None else "⚠️ Ei alustettu"
         
-        # Tarkistetaan onko muistimoduuli ladattu
+        # AI-tilan tarkistus ja mallin nimen haku
+        if hasattr(self.bot, 'ai') and self.bot.ai is not None:
+            malli_nimi = getattr(self.bot, 'ai_malli', 'Tuntematon')
+            ai_status = f"✅ Valmiina ({malli_nimi})"
+        else:
+            ai_status = "⚠️ Ei alustettu"
+        
         muisti_status = "🧠 Aktiivinen" if self.bot.get_cog('AIToiminnot') else "🔴 Pois päältä"
-        
         ping = round(self.bot.latency * 1000)
         
+        # Lasketaan uptime (jos start_time on määritetty main.py:ssä)
+        uptime = "Ei tiedossa"
+        if hasattr(self.bot, 'start_time'):
+            delta = datetime.datetime.now() - self.bot.start_time
+            hours, remainder = divmod(int(delta.total_seconds()), 3600)
+            minutes, seconds = divmod(remainder, 60)
+            uptime = f"{hours}h {minutes}m"
+
         embed = discord.Embed(
             title="🤖 TeräsBot — Järjestelmäraportti", 
             color=0x3498db,
@@ -26,9 +40,11 @@ class Info(commands.Cog):
         )
         
         embed.add_field(name="Viive", value=f"📡 {ping}ms", inline=True)
-        embed.add_field(name="Ympäristö", value="🚀 Render Pro", inline=True)
+        embed.add_field(name="Uptime", value=f"⏱️ {uptime}", inline=True)
+        embed.add_field(name="Ympäristö", value="🚀 Railway Pro", inline=True)
+        
         embed.add_field(name="MongoDB", value=db_status, inline=False)
-        embed.add_field(name="Gemini AI", value=ai_status, inline=True)
+        embed.add_field(name="Gemini AI", value=ai_status, inline=False)
         embed.add_field(name="AI-Muisti", value=muisti_status, inline=True)
         
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
@@ -40,48 +56,46 @@ class Info(commands.Cog):
     async def help_command(self, interaction: discord.Interaction):
         await interaction.response.defer()
         
+        # Haetaan mallinimi versiotietoon
+        malli = getattr(self.bot, 'ai_malli', 'AI')
+        
         embed = discord.Embed(
             title="TeräsBot — Ohjekirja", 
             description="Tässä on kooste botin toiminnoista. Kaikki komennot alkavat `/`-merkillä.",
             color=0x2ecc71
         )
         
-        # --- HALLINTA & MODEROINTI ---
         embed.add_field(
             name="🛡️ Hallinta & Moderointi", 
-            value="`/tyhjenna`, `/jaahy`, `/porttikielto`, `/aseta_lokit`, `/aseta_paivankysymys` ", 
+            value="`/tyhjenna`, `/jaahy`, `/porttikielto`, `/aseta_lokit`, `/aseta_kysymyskanava` ", 
             inline=False
         )
         
-        # --- AI-TOIMINNOT ---
         embed.add_field(
-            name="🤖 Tekoäly (Gemini 2.0)", 
-            value="`/kysy` (AI-muisti), `/mista_puhutaan`, `/unohda`, `/testaa_kysymys` ", 
+            name=f"🤖 Tekoäly ({malli})", 
+            value="`/kysy`, `/ennustus`, `/vitsi`, `/testaa_kysymys` ", 
             inline=False
         )
         
-        # --- STRIIMIT (LISÄTTY twitch_rooli) ---
         embed.add_field(
             name="📺 Twitch-automaatio", 
-            value="`/twitch_kanava`, `/twitch_rooli`, `/twitch_lisaa`, `/twitch_poista`, `/twitch_lista` ", 
+            value="`/twitch_lisaa`, `/twitch_poista`, `/twitch_lista`, `/twitch_rooli` ", 
             inline=False
         )
         
-        # --- MUSIIKKI ---
         embed.add_field(
             name="🎵 Musiikki", 
             value="`/soita`, `/pysayta`, `/jono`, `/liity`, `/poistu` ", 
             inline=False
         )
         
-        # --- YHTEISÖ & VIIHDE ---
         embed.add_field(
             name="🎲 Viihde & Yhteisö", 
-            value="`/vitsi`, `/noppa`, `/rakkausmittari`, `/synttarit`, `/tikettipaneeli` ", 
+            value="`/noppa`, `/synttarit`, `/tikettipaneeli`, `/raportoi` ", 
             inline=False
         )
         
-        embed.set_footer(text="TeräsBot 2026 • Versio 2.8.5 (Pro)")
+        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.9.0 (Dynamic AI Edition)")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         await interaction.followup.send(embed=embed)
@@ -89,12 +103,12 @@ class Info(commands.Cog):
         # --- KEHITTÄJÄTYÖKALUT ---
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
-                title="🛠️ KEHITTÄJÄPANEELI (Pro)", 
-                description="Diagnostiikkatyökalut näkyvät vain sinulle.",
+                title="🛠️ KEHITTÄJÄPANEELI", 
+                description="Diagnostiikka näkyy vain omistajalle.",
                 color=0x00ffcc
             )
             dev_embed.add_field(
-                name="Hallinta", 
+                name="Työkalut", 
                 value="`/stats`, `/db_check`, `/servulista`, `/broadcast` ", 
                 inline=False
             )

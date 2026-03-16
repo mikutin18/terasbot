@@ -19,7 +19,7 @@ class TeräsBot(commands.Bot):
         self.start_time = datetime.datetime.now()
 
     async def setup_hook(self):
-        # 1. MongoDB
+        # 1. MongoDB (Varmistetaan is None -tarkistus)
         uri = os.getenv("MONGODB_URI")
         if uri:
             try:
@@ -34,7 +34,6 @@ class TeräsBot(commands.Bot):
         ai_key = os.getenv("GEMINI_API_KEY")
         if ai_key:
             try:
-                # Alustetaan client v1-versiolla
                 self.ai = genai.Client(api_key=ai_key, http_options={'api_version': 'v1'})
                 print("✅ Gemini AI alustettu (v1).")
             except Exception as e:
@@ -61,8 +60,9 @@ class TeräsBot(commands.Bot):
 
     async def generoi_hype(self):
         if not self.ai: return
-        # Kokeillaan eri nimivaihtoehtoja jos yksi pettää
-        malleja = ["gemini-1.5-flash", "gemini-1.5-flash-latest", "1.5-flash"]
+        
+        # Testataan uutta 2.0-mallia tai täsmällistä polkua
+        malleja = ["gemini-2.0-flash", "models/gemini-1.5-flash"]
         
         for malli in malleja:
             try:
@@ -75,7 +75,7 @@ class TeräsBot(commands.Bot):
                     print(f"✨ Hype ({malli}): {response.text.strip()}")
                     return
             except Exception as e:
-                print(f"⚠️ Malli {malli} epäonnistui: {e}")
+                print(f"⚠️ Malli {malli} hylätty: {e}")
 
 if __name__ == "__main__":
     bot = TeräsBot()

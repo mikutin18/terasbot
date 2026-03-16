@@ -16,8 +16,9 @@ class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.client = getattr(bot, 'ai', None)
-        # PÄIVITETTY: Käytetään vakaata mallia
-        self.model_name = "gemini-1.5-flash"
+        
+        # KORJATTU: Lisätty 'models/' etuliite, joka ratkaisee 404-virheen
+        self.model_name = "models/gemini-1.5-flash" 
         self.muisti_raja = 10  # Kuinka monta viestiä muistetaan per käyttäjä
 
         if not self.client:
@@ -38,11 +39,13 @@ class AIToiminnot(commands.Cog):
 
     async def hae_muisti(self, user_id):
         """Hakee käyttäjän keskusteluhistorian tietokannasta."""
+        if not hasattr(self.bot, 'db'): return []
         data = await self.bot.db.ai_muisti.find_one({"user_id": user_id})
         return data.get("historia", []) if data else []
 
     async def tallenna_muisti(self, user_id, kayttaja_viesti, ai_vastaus):
         """Tallentaa viestit ja pitää historian rajatussa koossa."""
+        if not hasattr(self.bot, 'db'): return
         historia = await self.hae_muisti(user_id)
         
         historia.append({"role": "user", "parts": [{"text": kayttaja_viesti}]})
@@ -67,7 +70,7 @@ class AIToiminnot(commands.Cog):
             "Luo suomenkielinen päivän pelikysymys JSON-muodossa. "
             "JSON-rakenteen pitää olla tarkalleen: "
             "{\"question\": \"teksti\", \"options\": [\"vastaus1\", \"vastaus2\", \"vastaus3\", \"vastaus4\"]}. "
-            "Vastaa vain JSON-koodilla."
+            "Vastaa vain JSON-koodilla ilman muuta tekstiä."
         )
         
         try:
@@ -77,7 +80,8 @@ class AIToiminnot(commands.Cog):
                 contents=prompt
             )
             text = response.text.strip()
-            # Puhdistetaan koodiblokit pois jos AI lisää ne
+            
+            # Puhdistetaan Markdown-koodiblokit pois
             if "```json" in text:
                 text = text.split("```json")[1].split("```")[0].strip()
             elif "```" in text:
@@ -85,8 +89,7 @@ class AIToiminnot(commands.Cog):
                 
             return json.loads(text)
         except Exception as e:
-            print(f"❌ AI-kysymysvirhe: {e}")
-            # Varajärjestelmä jos AI pettää
+            print(f"❌ AI-kysymysvirhe ({self.model_name}): {e}")
             return {
                 "question": "Minkä pelisarjan päähenkilö on Master Chief?",
                 "options": ["Halo", "Metroid", "Doom", "Mass Effect"]
@@ -127,7 +130,7 @@ class AIToiminnot(commands.Cog):
     async def ask(self, interaction: discord.Interaction, kysymys: str):
         await interaction.response.defer()
         
-        # --- LOKITUS ---
+        # Lokitus (jos käytössä)
         lokit_cog = self.bot.get_cog('Lokit')
         if lokit_cog:
             try: await lokit_cog.log_ai_usage(interaction, kysymys)
@@ -136,7 +139,7 @@ class AIToiminnot(commands.Cog):
         historia = await self.hae_muisti(interaction.user.id)
         
         try:
-            # Luodaan chat-objekti historian kanssa
+            # Käytetään chat-sessiota historian hallintaan
             chat = self.client.chats.create(model=self.model_name, history=historia)
             response = await asyncio.to_thread(chat.send_message, kysymys)
             vastaus = response.text
@@ -148,13 +151,14 @@ class AIToiminnot(commands.Cog):
             else:
                 await interaction.followup.send(vastaus)
         except Exception as e:
-            print(f"Kysy-virhe: {e}")
-            await interaction.followup.send(f"⚠️ Pieni tekninen häiriö AI:n aivoissa. Yritä hetken päästä uudelleen.")
+            print(f"❌ Kysy-virhe ({self.model_name}): {e}")
+            await interaction.followup.send(f"⚠️ Pieni tekninen häiriö AI-yhteydessä. Yritä hetken päästä uudelleen.")
 
     @app_commands.command(name="unohda", description="🧹 Tyhjennä AI-muistisi")
     async def clear_memory(self, interaction: discord.Interaction):
-        await self.bot.db.ai_muisti.delete_one({"user_id": interaction.user.id})
-        await interaction.response.send_message("🧹 Muisti pyyhitty! Aloitetaan alusta.", ephemeral=True)
+        if hasattr(self.bot, 'db'):
+            await self.bot.db.ai_muisti.delete_one({"user_id": interaction.user.id})
+            await interaction.response.send_message("🧹 Muisti pyyhitty! Aloitetaan alusta.", ephemeral=True)
 
     @app_commands.command(name="aseta_paivankysymys", description="📍 Aseta kanava päivän kysymykselle")
     @app_commands.checks.has_permissions(administrator=True)

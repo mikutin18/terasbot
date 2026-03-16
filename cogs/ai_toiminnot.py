@@ -17,13 +17,13 @@ class AIToiminnot(commands.Cog):
     async def generoi_kysymys(self):
         if not self.bot.ai: return None
         
-        # Käytetään varminta mallinimeä
         prompt = "Luo suomenkielinen peliaiheinen kysymys. Vastaa VAIN JSON: {\"question\": \"...\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
         
+        # Kokeillaan tässäkin gemini-2.0-flashia jos 1.5 ei toimi
         try:
             response = await asyncio.to_thread(
                 self.bot.ai.models.generate_content,
-                model="gemini-1.5-flash",
+                model="gemini-2.0-flash",
                 contents=prompt
             )
             text = response.text.strip()
@@ -31,14 +31,19 @@ class AIToiminnot(commands.Cog):
                 text = text.split("```json")[-1].split("```")[0].strip()
             return json.loads(text)
         except Exception as e:
-            print(f"❌ Kysymysvirhe: {e}")
-            return None
+            print(f"❌ Kysymysvirhe (2.0): {e}")
+            # Viimeinen oljenkorsi: kokeillaan vanhaa mallia
+            try:
+                response = await asyncio.to_thread(self.bot.ai.models.generate_content, model="gemini-1.5-flash", contents=prompt)
+                return json.loads(response.text.strip())
+            except:
+                return None
 
     @app_commands.command(name="aseta_kysymyskanava", description="⚙️ Aseta kanava päivän kysymyksille")
     @app_commands.checks.has_permissions(administrator=True)
     async def aseta_kanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        if self.bot.config_col is None: # KORJATTU VERTAILU
-            return await interaction.response.send_message("❌ Tietokanta ei ole valmis.")
+        if self.bot.config_col is None:
+            return await interaction.response.send_message("❌ Tietokanta ei ole valmis.", ephemeral=True)
 
         await self.bot.config_col.update_one(
             {"guild_id": interaction.guild.id},
@@ -52,7 +57,7 @@ class AIToiminnot(commands.Cog):
         await self.bot.wait_until_ready()
         await asyncio.sleep(10)
 
-        if self.bot.config_col is None: # KORJATTU VERTAILU
+        if self.bot.config_col is None:
             return
 
         data = await self.generoi_kysymys()

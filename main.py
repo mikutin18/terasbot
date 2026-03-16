@@ -19,7 +19,7 @@ class TeräsBot(commands.Bot):
         self.start_time = datetime.datetime.now()
 
     async def setup_hook(self):
-        # 1. MongoDB ENNSIN
+        # 1. ALUSTETAAN TIETOKANTA
         uri = os.getenv("MONGODB_URI")
         if uri:
             try:
@@ -30,17 +30,16 @@ class TeräsBot(commands.Bot):
             except Exception as e:
                 print(f"❌ MongoDB virhe: {e}")
 
-        # 2. Gemini AI SEURAAVAKSI
+        # 2. ALUSTETAAN GEMINI AI (v1)
         ai_key = os.getenv("GEMINI_API_KEY")
         if ai_key:
             try:
-                # Alustetaan client
                 self.ai = genai.Client(api_key=ai_key, http_options={'api_version': 'v1'})
                 print("✅ Gemini AI alustettu (v1).")
             except Exception as e:
                 print(f"❌ AI-virhe: {e}")
 
-        # 3. COGS VASTA LOPUKSI
+        # 3. LADATAAN MODUULIT VASTA NYT
         if os.path.exists("./cogs"):
             for filename in os.listdir("./cogs"):
                 if filename.endswith(".py"):
@@ -55,23 +54,35 @@ class TeräsBot(commands.Bot):
     async def on_ready(self):
         print("---")
         print(f"🚀 {self.user} livenä!")
+        print(f"⏰ Käynnistyi: {self.start_time.strftime('%H:%M:%S')}")
         print("---")
-        # Pieni viive varmistamaan että kaikki on varmasti pystyssä
-        await asyncio.sleep(2)
+        
+        # Pieni viive varmistamaan rajapintojen vakaus
+        await asyncio.sleep(3)
         await self.generoi_hype()
 
     async def generoi_hype(self):
         if not self.ai: return
         try:
-            # Kokeillaan mallitunnistetta, joka toimii v1-rajapinnassa
+            # Kokeillaan ensisijaista nimeä
             response = await asyncio.to_thread(
                 self.ai.models.generate_content,
-                model="gemini-1.5-flash", 
-                contents="Kirjoita lyhyt suomenkielinen hype-tervehdys botin käynnistymisestä."
+                model="gemini-1.5-flash",
+                contents="Kirjoita lyhyt, energinen suomenkielinen tervehdys botin käynnistymisen kunniaksi."
             )
             print(f"✨ Hype: {response.text.strip()}")
         except Exception as e:
-            print(f"❌ Hype-virhe: {e}")
+            print(f"⚠️ Hype epäonnistui (gemini-1.5-flash): {e}")
+            # Vararatkaisu jos 404 jatkuu
+            try:
+                response = await asyncio.to_thread(
+                    self.ai.models.generate_content,
+                    model="gemini-1.5-flash-latest",
+                    contents="Bot on päällä. Sano jotain siistiä."
+                )
+                print(f"✨ Hype (latest): {response.text.strip()}")
+            except:
+                print("❌ Kaikki AI-hype-yritykset epäonnistuivat.")
 
 if __name__ == "__main__":
     bot = TeräsBot()

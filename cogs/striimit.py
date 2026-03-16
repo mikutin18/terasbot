@@ -12,7 +12,6 @@ class Striimit(commands.Cog):
         self.bot = bot
         self.client = getattr(bot, 'ai', None)
         self.model_name = "gemini-1.5-flash"
-        
         self.client_id = os.getenv("TWITCH_CLIENT_ID")
         self.client_secret = os.getenv("TWITCH_CLIENT_SECRET")
         self.access_token = None
@@ -22,7 +21,6 @@ class Striimit(commands.Cog):
             api_key = os.getenv("GEMINI_API_KEY")
             if api_key:
                 try:
-                    # KORJATTU: Pakotetaan api_version='v1'
                     self.client = genai.Client(api_key=api_key, http_options={'api_version': 'v1'})
                     print("✅ Striimit: AI-Client alustettu (v1).")
                 except Exception as e:
@@ -34,7 +32,7 @@ class Striimit(commands.Cog):
         self.twitch_loop.cancel()
 
     async def get_access_token(self):
-        url = f"https://id.twitch.tv/oauth2/token?client_id={self.client_id}&client_secret={self.client_secret}&grant_type=client_credentials"
+        url = f"[https://id.twitch.tv/oauth2/token?client_id=](https://id.twitch.tv/oauth2/token?client_id=){self.client_id}&client_secret={self.client_secret}&grant_type=client_credentials"
         async with aiohttp.ClientSession() as session:
             async with session.post(url) as resp:
                 data = await resp.json()
@@ -42,13 +40,14 @@ class Striimit(commands.Cog):
 
     async def generoi_hype(self, nimi, peli, otsikko):
         if not self.client: return f"🔔 **{nimi}** on nyt livenä!"
-        prompt = f"Kirjoita lyhyt, innostava Discord-ilmoitus striimaajalle {nimi}, joka pelaa peliä {peli}. Otsikko: '{otsikko}'. Käytä emojeita ja vastaa suomeksi."
+        prompt = f"Kirjoita lyhyt, innostava ilmoitus: {nimi} pelaa {peli}. Otsikko: '{otsikko}'. Vastaa suomeksi."
         try:
+            # KORJATTU: Suora mallinimi ilman polkuja
             response = await asyncio.to_thread(self.client.models.generate_content, model=self.model_name, contents=prompt)
             return response.text.strip()
         except Exception as e:
             print(f"❌ Gemini-virhe (striimit): {e}")
-            return f"🔔 **{nimi}** on livenä!"
+            return f"🔔 **{nimi}** on nyt livenä! Pelaamassa: **{peli}**"
 
     @tasks.loop(minutes=3)
     async def twitch_loop(self):
@@ -65,7 +64,7 @@ class Striimit(commands.Cog):
             headers = {"Client-ID": self.client_id, "Authorization": f"Bearer {self.access_token}"}
             for user in config.get("twitch_users", []):
                 async with aiohttp.ClientSession() as session:
-                    async with session.get(f"https://api.twitch.tv/helix/streams?user_login={user}", headers=headers) as resp:
+                    async with session.get(f"[https://api.twitch.tv/helix/streams?user_login=](https://api.twitch.tv/helix/streams?user_login=){user}", headers=headers) as resp:
                         if resp.status == 200:
                             data = await resp.json()
                             streams = data.get("data", [])
@@ -74,15 +73,13 @@ class Striimit(commands.Cog):
                                 s = streams[0]
                                 if self.sent_notifications.get(key) != s['id']:
                                     hype = await self.generoi_hype(s['user_name'], s['game_name'], s['title'])
-                                    embed = discord.Embed(title=hype, url=f"https://twitch.tv/{user}", color=0x6441a5)
+                                    embed = discord.Embed(title=hype, url=f"[https://twitch.tv/](https://twitch.tv/){user}", color=0x6441a5)
                                     embed.add_field(name="Peli", value=s['game_name'], inline=True)
                                     thumb = s['thumbnail_url'].replace("{width}", "1280").replace("{height}", "720")
                                     embed.set_image(url=f"{thumb}?t={int(datetime.datetime.now().timestamp())}")
                                     await channel.send(embed=embed)
                                     self.sent_notifications[key] = s['id']
                             else: self.sent_notifications.pop(key, None)
-
-    # --- UUDET /TWITCH KOMENNOT ---
 
     twitch_group = app_commands.Group(name="twitch", description="Twitch-seurannan hallinta")
 

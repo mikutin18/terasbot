@@ -16,7 +16,7 @@ class TeräsBot(commands.Bot):
         self.db = None
         self.config_col = None
         self.ai = None
-        self.ai_malli = "" # Jätetään tyhjäksi, täytetään dynaamisesti
+        self.ai_malli = "" 
         self.start_time = datetime.datetime.now()
 
     async def setup_hook(self):
@@ -46,13 +46,11 @@ class TeräsBot(commands.Bot):
                         available_models.append(m.name)
                 
                 if available_models:
-                    # Etsitään ensisijaisesti uusinta (esim. 2.5 flash)
                     flash_models = [m for m in available_models if "flash" in m.lower()]
                     self.ai_malli = flash_models[0] if flash_models else available_models[0]
                     print(f"🎯 Valittu AI-malli: {self.ai_malli}")
                 else:
-                    self.ai_malli = "gemini-1.5-flash" # Viimeinen oljenkorsi
-                    print("⚠️ Malleja ei löytynyt, käytetään hätävaraa.")
+                    self.ai_malli = "gemini-2.5-flash" 
             except Exception as e:
                 print(f"❌ AI-alustusvirhe: {e}")
 
@@ -67,41 +65,31 @@ class TeräsBot(commands.Bot):
                         print(f"⚠️ Virhe moduulissa {filename}: {e}")
         
         await self.tree.sync()
-        # Generoidaan hype vasta kun kaikki on VALMISTA
+        
+        # Generoidaan hype tässä, EI on_ready-kohdassa
         if self.ai and self.ai_malli:
             await self.generoi_hype()
 
     async def on_ready(self):
+        # Pidetään on_ready puhtaana vain statustulosteille
         print("---")
         print(f"🚀 {self.user} livenä!")
         print("---")
 
     async def generoi_hype(self):
-        """Generoi napakan hype-viestin käyttäen dynaamisesti valittua mallia."""
+        """Generoi napakan hype-viestin."""
         try:
+            # Varmistetaan, että käytetään dynaamista nimeä
             response = await asyncio.to_thread(
                 self.ai.models.generate_content,
                 model=self.ai_malli,
-                contents="Kirjoita YKSI lyhyt, energinen suomenkielinen hype-lause botin käynnistymisestä. Älä anna vaihtoehtoja, vain itse lause."
+                contents="Kirjoita YKSI lyhyt, energinen suomenkielinen hype-lause botin käynnistymisestä. Älä anna vaihtoehtoja."
             )
             if response and response.text:
                 hype_teksti = response.text.strip().replace('"', '')
                 print(f"✨ Hype: {hype_teksti}")
         except Exception as e:
-            # Viimeinen fallback jos mallin nimi on muodollisesti väärä
-            if "404" in str(e):
-                try:
-                    lyhyt_malli = self.ai_malli.split('/')[-1]
-                    response = await asyncio.to_thread(
-                        self.ai.models.generate_content,
-                        model=lyhyt_malli,
-                        contents="Botti on livenä!"
-                    )
-                    print(f"✨ Hype (fallback): {response.text.strip()}")
-                except:
-                    print(f"❌ Hype-virhe: {e}")
-            else:
-                print(f"❌ Hype-virhe: {e}")
+            print(f"⚠️ Hype-viestiä ei voitu luoda: {e}")
 
 if __name__ == "__main__":
     bot = TeräsBot()

@@ -12,23 +12,24 @@ class Info(commands.Cog):
     async def status(self, interaction: discord.Interaction):
         await interaction.response.defer()
         
-        # Dynaamiset tilatarkistukset
-        db_status = "✅ Yhdistetty" if self.bot.db is not None else "❌ Katkos"
+        # 1. MongoDB tarkistus (Käytetään botin config_col tai db-attribuuttia)
+        db_status = "✅ Yhdistetty" if hasattr(self.bot, 'config_col') and self.bot.config_col is not None else "❌ Katkos"
         
-        # AI-tilan tarkistus ja mallin nimen haku
+        # 2. AI-tilan tarkistus
         if hasattr(self.bot, 'ai') and self.bot.ai is not None:
-            malli_nimi = getattr(self.bot, 'ai_malli', 'Tuntematon')
+            malli_nimi = getattr(self.bot, 'ai_malli', 'Gemini 2.5 Flash')
             ai_status = f"✅ Valmiina ({malli_nimi})"
         else:
             ai_status = "⚠️ Ei alustettu"
         
+        # 3. Tarkistetaan onko AI-toiminnot ladattu (AIToiminnot-cog)
         muisti_status = "🧠 Aktiivinen" if self.bot.get_cog('AIToiminnot') else "🔴 Pois päältä"
         ping = round(self.bot.latency * 1000)
         
-        # Lasketaan uptime (jos start_time on määritetty main.py:ssä)
+        # 4. Uptime-laskenta
         uptime = "Ei tiedossa"
         if hasattr(self.bot, 'start_time'):
-            delta = datetime.datetime.now() - self.bot.start_time
+            delta = datetime.datetime.now(datetime.timezone.utc) - self.bot.start_time
             hours, remainder = divmod(int(delta.total_seconds()), 3600)
             minutes, seconds = divmod(remainder, 60)
             uptime = f"{hours}h {minutes}m"
@@ -56,7 +57,6 @@ class Info(commands.Cog):
     async def help_command(self, interaction: discord.Interaction):
         await interaction.response.defer()
         
-        # Haetaan mallinimi versiotietoon
         malli = getattr(self.bot, 'ai_malli', 'AI')
         
         embed = discord.Embed(
@@ -71,15 +71,16 @@ class Info(commands.Cog):
             inline=False
         )
         
+        # Korjattu Twitch-komentojen ryhmittely (striimit.py:n mukaan)
         embed.add_field(
-            name=f"🤖 Tekoäly ({malli})", 
-            value="`/kysy`, `/ennustus`, `/vitsi`, `/testaa_kysymys` ", 
+            name="📺 Twitch-automaatio", 
+            value="`/twitch lisää`, `/twitch poista`, `/twitch lista`, `/twitch aseta_kanava` ", 
             inline=False
         )
         
         embed.add_field(
-            name="📺 Twitch-automaatio", 
-            value="`/twitch_lisaa`, `/twitch_poista`, `/twitch_lista`, `/twitch_rooli` ", 
+            name=f"🤖 Tekoäly ({malli})", 
+            value="`/kysy`, `/testaa_kysymys`, `/vitsi` ", 
             inline=False
         )
         
@@ -95,12 +96,12 @@ class Info(commands.Cog):
             inline=False
         )
         
-        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.9.0 (Dynamic AI Edition)")
+        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.9.1 (Stable)")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         await interaction.followup.send(embed=embed)
 
-        # --- KEHITTÄJÄTYÖKALUT ---
+        # Kehittäjänäkymä
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
                 title="🛠️ KEHITTÄJÄPANEELI", 
@@ -108,8 +109,8 @@ class Info(commands.Cog):
                 color=0x00ffcc
             )
             dev_embed.add_field(
-                name="Työkalut", 
-                value="`/stats`, `/db_check`, `/servulista`, `/broadcast` ", 
+                name="Admin-työkalut", 
+                value="`/status`, `/db_check`, `/servulista` ", 
                 inline=False
             )
             await interaction.followup.send(embed=dev_embed, ephemeral=True)

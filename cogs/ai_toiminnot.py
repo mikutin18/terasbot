@@ -23,12 +23,12 @@ class AIToiminnot(commands.Cog):
             
         prompt = (
             "Luo LYHYT suomenkielinen peliaiheinen kysymys ja 4 vastausvaihtoehtoa.\n"
-            "Vastaa VAIN JSON-muodossa, ilman markdown-koodeja tai selityksiä.\n"
+            "Vastaa TIUKASTI vain JSON-muodossa ilman markdown-koodeja tai selityksiä.\n"
             "MUOTO: {\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
         )
         
         try:
-            # Käytetään matalaa temperaturea vakauden vuoksi
+            # Käytetään matalaa temperaturea ja reilusti tokeneita, jottei vastaus katkea
             response = await asyncio.wait_for(
                 asyncio.to_thread(
                     self.bot.ai.models.generate_content,
@@ -36,30 +36,33 @@ class AIToiminnot(commands.Cog):
                     contents=prompt,
                     config={
                         'temperature': 0.1,
-                        'max_output_tokens': 200 
+                        'max_output_tokens': 400  # Nostettu, jotta JSON mahtuu kokonaan
                     }
                 ), timeout=15.0)
 
             raw_text = response.text.strip()
             
             # 1. JSON-siivous: Etsitään tekstistä ensimmäinen { ja viimeinen }
-            # Tämä poistaa mahdolliset AI:n höpinät tai koodiblokit ympäriltä
             match = re.search(r'\{.*\}', raw_text, re.DOTALL)
             if not match:
-                print(f"⚠️ AI ei palauttanut kelvollista JSON-rakennetta. Teksti: {raw_text[:100]}")
-                return None
+                # Hätäkorjaus: Jos JSON jäi auki (katkesi kesken), yritetään sulkea se
+                if '{"question":' in raw_text:
+                    raw_text += ' ["A", "B", "C", "D"]}' if '"options":' in raw_text else ', "options": ["A", "B", "C", "D"]}'
+                    match = re.search(r'\{.*\}', raw_text, re.DOTALL)
+                
+                if not match:
+                    print(f"⚠️ AI ei palauttanut kelvollista JSONia. Teksti: {raw_text[:100]}")
+                    return None
             
             clean_json = match.group(0)
             
             # 2. Yritetään standardia JSON-lukua
             try:
                 data = json.loads(clean_json)
-                # Varmistetaan, että tarvittavat kentät löytyvät
                 if 'question' in data and 'options' in data:
                     return data
-                return None
             except json.JSONDecodeError:
-                # 3. Varajärjestelmä: ast.literal_eval jos JSON on hieman rikki (esim. ' vs ")
+                # 3. Varajärjestelmä: ast.literal_eval on joustavampi (esim. ' vs ")
                 try:
                     return ast.literal_eval(clean_json)
                 except:
@@ -118,14 +121,17 @@ class AIToiminnot(commands.Cog):
             description=f"**{data['question']}**",
             color=0x3498db
         )
-        options_text = "\n".join([f"{i+1}️⃣ {opt}" for i, opt in enumerate(data['options'])])
+        # Varmistetaan että vaihtoehdot on lista
+        opts = data.get('options', ["Ei vaihtoehtoja"])
+        options_text = "\n".join([f"{i+1}️⃣ {opt}" for i, opt in enumerate(opts)])
+        
         embed.add_field(name="Vaihtoehdot:", value=options_text, inline=False)
-        embed.set_footer(text="Vastaa reagoimalla!")
+        embed.set_footer(text="Vastaa reagoimalla vastaavaan numeroon!")
         
         msg = await interaction.followup.send(embed=embed)
         
         emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
-        for i in range(len(data.get('options', []))):
+        for i in range(len(opts)):
             if i < 4:
                 try:
                     await msg.add_reaction(emojis[i])
@@ -146,9 +152,10 @@ class AIToiminnot(commands.Cog):
             if ch:
                 try:
                     embed = discord.Embed(title="🕹️ Päivän Pelikysymys", description=data['question'], color=0x3498db)
-                    embed.add_field(name="Vaihtoehdot:", value="\n".join([f"{i+1}️⃣ {o}" for i, o in enumerate(data['options'])]))
+                    opts = data.get('options', [])
+                    embed.add_field(name="Vaihtoehdot:", value="\n".join([f"{i+1}️⃣ {o}" for i, o in enumerate(opts)]))
                     msg = await ch.send(embed=embed)
-                    for emoji in ["1️⃣", "2️⃣", "3️⃣", "4️⃣"][:len(data['options'])]: 
+                    for emoji in ["1️⃣", "2️⃣", "3️⃣", "4️⃣"][:len(opts)]: 
                         await msg.add_reaction(emoji)
                 except: continue
 

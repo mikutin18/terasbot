@@ -11,7 +11,7 @@ class Striimit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.client = getattr(bot, 'ai', None)
-        self.model_name = "models/gemini-1.5-flash"
+        self.model_name = "gemini-1.5-flash"
         
         self.client_id = os.getenv("TWITCH_CLIENT_ID")
         self.client_secret = os.getenv("TWITCH_CLIENT_SECRET")
@@ -22,7 +22,9 @@ class Striimit(commands.Cog):
             api_key = os.getenv("GEMINI_API_KEY")
             if api_key:
                 try:
-                    self.client = genai.Client(api_key=api_key)
+                    # KORJATTU: Pakotetaan api_version='v1'
+                    self.client = genai.Client(api_key=api_key, http_options={'api_version': 'v1'})
+                    print("✅ Striimit: AI-Client alustettu (v1).")
                 except Exception as e:
                     print(f"❌ Striimit AI-virhe: {e}")
 
@@ -44,7 +46,9 @@ class Striimit(commands.Cog):
         try:
             response = await asyncio.to_thread(self.client.models.generate_content, model=self.model_name, contents=prompt)
             return response.text.strip()
-        except: return f"🔔 **{nimi}** on livenä!"
+        except Exception as e:
+            print(f"❌ Gemini-virhe (striimit): {e}")
+            return f"🔔 **{nimi}** on livenä!"
 
     @tasks.loop(minutes=3)
     async def twitch_loop(self):

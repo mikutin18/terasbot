@@ -16,7 +16,8 @@ class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.client = getattr(bot, 'ai', None)
-        self.model_name = "gemini-2.0-flash-001"
+        # PÄIVITETTY: Käytetään vakaata mallia
+        self.model_name = "gemini-1.5-flash"
         self.muisti_raja = 10  # Kuinka monta viestiä muistetaan per käyttäjä
 
         if not self.client:
@@ -61,7 +62,13 @@ class AIToiminnot(commands.Cog):
     async def generoi_kysymys(self):
         """Luo JSON-muotoisen pelikysymyksen automaatiota varten."""
         if not self.client: return None
-        prompt = "Luo Discordiin päivän pelikysymys suomeksi JSON-muodossa. 4 vaihtoehtoa."
+        
+        prompt = (
+            "Luo suomenkielinen päivän pelikysymys JSON-muodossa. "
+            "JSON-rakenteen pitää olla tarkalleen: "
+            "{\"question\": \"teksti\", \"options\": [\"vastaus1\", \"vastaus2\", \"vastaus3\", \"vastaus4\"]}. "
+            "Vastaa vain JSON-koodilla."
+        )
         
         try:
             response = await asyncio.to_thread(
@@ -70,12 +77,20 @@ class AIToiminnot(commands.Cog):
                 contents=prompt
             )
             text = response.text.strip()
+            # Puhdistetaan koodiblokit pois jos AI lisää ne
             if "```json" in text:
                 text = text.split("```json")[1].split("```")[0].strip()
+            elif "```" in text:
+                text = text.split("```")[1].split("```")[0].strip()
+                
             return json.loads(text)
         except Exception as e:
             print(f"❌ AI-kysymysvirhe: {e}")
-            return None
+            # Varajärjestelmä jos AI pettää
+            return {
+                "question": "Minkä pelisarjan päähenkilö on Master Chief?",
+                "options": ["Halo", "Metroid", "Doom", "Mass Effect"]
+            }
 
     # --- AUTOMAATTINEN LOOP ---
 
@@ -96,7 +111,12 @@ class AIToiminnot(commands.Cog):
                 if data and channel:
                     emojis = ["🇦", "🇧", "🇨", "🇩"]
                     opt_text = "\n".join([f"{emojis[i]} {opt}" for i, opt in enumerate(data["options"])])
-                    embed = discord.Embed(title="🎮 Päivän Pelikysymys", description=f"## {data['question']}\n\n{opt_text}", color=0x9b59b6)
+                    embed = discord.Embed(
+                        title="🎮 Päivän Pelikysymys", 
+                        description=f"### {data['question']}\n\n{opt_text}", 
+                        color=0x9b59b6,
+                        timestamp=discord.utils.utcnow()
+                    )
                     msg = await channel.send(embed=embed)
                     for e in emojis: await msg.add_reaction(e)
                     await self.bot.config_col.update_one({"_id": config["_id"]}, {"$set": {"last_q_date": today}})
@@ -110,11 +130,13 @@ class AIToiminnot(commands.Cog):
         # --- LOKITUS ---
         lokit_cog = self.bot.get_cog('Lokit')
         if lokit_cog:
-            await lokit_cog.log_ai_usage(interaction, kysymys)
+            try: await lokit_cog.log_ai_usage(interaction, kysymys)
+            except: pass
         
         historia = await self.hae_muisti(interaction.user.id)
         
         try:
+            # Luodaan chat-objekti historian kanssa
             chat = self.client.chats.create(model=self.model_name, history=historia)
             response = await asyncio.to_thread(chat.send_message, kysymys)
             vastaus = response.text
@@ -126,7 +148,8 @@ class AIToiminnot(commands.Cog):
             else:
                 await interaction.followup.send(vastaus)
         except Exception as e:
-            await interaction.followup.send(f"⚠️ Virhe: {e}")
+            print(f"Kysy-virhe: {e}")
+            await interaction.followup.send(f"⚠️ Pieni tekninen häiriö AI:n aivoissa. Yritä hetken päästä uudelleen.")
 
     @app_commands.command(name="unohda", description="🧹 Tyhjennä AI-muistisi")
     async def clear_memory(self, interaction: discord.Interaction):
@@ -148,8 +171,11 @@ class AIToiminnot(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         data = await self.generoi_kysymys()
         if data:
-            embed = discord.Embed(title="🧪 Testi", description=f"## {data['question']}", color=0xe74c3c)
-            await interaction.channel.send(embed=embed)
+            emojis = ["🇦", "🇧", "🇨", "🇩"]
+            opt_text = "\n".join([f"{emojis[i]} {opt}" for i, opt in enumerate(data["options"])])
+            embed = discord.Embed(title="🧪 Päivän Kysymys (Testi)", description=f"### {data['question']}\n\n{opt_text}", color=0xe74c3c)
+            msg = await interaction.channel.send(embed=embed)
+            for e in emojis: await msg.add_reaction(e)
             await interaction.followup.send("✅ Testi lähetetty.")
 
 async def setup(bot):

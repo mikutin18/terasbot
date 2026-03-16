@@ -28,7 +28,6 @@ class AIToiminnot(commands.Cog):
         )
         
         try:
-            # Käytetään matalaa temperaturea ja reilusti tokeneita, jottei vastaus katkea
             response = await asyncio.wait_for(
                 asyncio.to_thread(
                     self.bot.ai.models.generate_content,
@@ -36,58 +35,78 @@ class AIToiminnot(commands.Cog):
                     contents=prompt,
                     config={
                         'temperature': 0.1,
-                        'max_output_tokens': 400  # Nostettu, jotta JSON mahtuu kokonaan
+                        'max_output_tokens': 400
                     }
                 ), timeout=15.0)
 
             raw_text = response.text.strip()
-            
-            # 1. JSON-siivous: Etsitään tekstistä ensimmäinen { ja viimeinen }
             match = re.search(r'\{.*\}', raw_text, re.DOTALL)
+            
             if not match:
-                # Hätäkorjaus: Jos JSON jäi auki (katkesi kesken), yritetään sulkea se
                 if '{"question":' in raw_text:
                     raw_text += ' ["A", "B", "C", "D"]}' if '"options":' in raw_text else ', "options": ["A", "B", "C", "D"]}'
                     match = re.search(r'\{.*\}', raw_text, re.DOTALL)
                 
                 if not match:
-                    print(f"⚠️ AI ei palauttanut kelvollista JSONia. Teksti: {raw_text[:100]}")
+                    print(f"⚠️ AI ei palauttanut kelvollista JSONia.")
                     return None
             
             clean_json = match.group(0)
             
-            # 2. Yritetään standardia JSON-lukua
             try:
                 data = json.loads(clean_json)
                 if 'question' in data and 'options' in data:
                     return data
             except json.JSONDecodeError:
-                # 3. Varajärjestelmä: ast.literal_eval on joustavampi (esim. ' vs ")
                 try:
                     return ast.literal_eval(clean_json)
                 except:
-                    print(f"❌ JSON-käsittely epäonnistui: {clean_json}")
                     return None
                 
         except Exception as e:
-            print(f"❌ Kysymysvirhe ({self.bot.ai_malli}): {e}")
+            print(f"❌ Kysymysvirhe: {e}")
             return None
 
     @app_commands.command(name="kysy", description="🤖 Keskustele tekoälyn kanssa")
     async def kysy(self, interaction: discord.Interaction, kysymys: str):
+        """Keskustele tekoälyn kanssa ilman geneerisiä robottivastauksia."""
         await interaction.response.defer(thinking=True)
         if self.bot.ai is None:
             return await interaction.followup.send("❌ AI-yhteyttä ei ole muodostettu.")
         
+        # Tiukka ohjeistus persoonalliseen vastaukseen
+        ohjeistettu_kysymys = (
+            "Vastaa seuraavaan kysymykseen suoraan ja persoonallisesti. "
+            "ÄLÄ mainitse olevasi tekoäly, kielimalli tai ettet voi kokea tunteita. "
+            "Älä selitä rajoituksiasi tai fyysisen olemuksesi puutetta. "
+            "Vastaa asiantuntevasti ja ytimekkäästi: \n\n"
+        ) + kysymys
+
         try:
             response = await asyncio.wait_for(
                 asyncio.to_thread(
                     self.bot.ai.models.generate_content,
                     model=self.bot.ai_malli,
-                    contents=kysymys
+                    contents=ohjeistettu_kysymys
                 ), timeout=25.0)
             
-            await interaction.followup.send(response.text.strip()[:2000])
+            vastaus = response.text.strip()
+            
+            # Automaattinen siivous kielletyille fraaseille
+            kielletyt = [
+                "Olen tekoäly", "En voi fyysisesti", "Minulla ei ole tunteita", 
+                "Tekoälynä en", "Minulla ei ole omaa tahtoa", "Kielimallina"
+            ]
+            for fraasi in kielletyt:
+                if vastaus.lower().startswith(fraasi.lower()):
+                    vastaus = re.sub(f"^{fraasi}[:,\s\.]*", "", vastaus, flags=re.IGNORECASE).strip()
+            
+            # Varmistetaan että vastaus alkaa isolla alkukirjaimella siivouksen jälkeen
+            if vastaus:
+                vastaus = vastaus[0].upper() + vastaus[1:]
+
+            await interaction.followup.send(vastaus[:2000])
+            
         except asyncio.TimeoutError:
             await interaction.followup.send("⚠️ Tekoälyltä kesti liian kauan vastata.")
         except Exception as e:
@@ -110,18 +129,16 @@ class AIToiminnot(commands.Cog):
     @app_commands.checks.has_permissions(administrator=True)
     async def testaa_kysymys(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
-        
         data = await self.generoi_kysymys()
         
         if not data or 'question' not in data:
-            return await interaction.followup.send("❌ Kysymyksen generointi epäonnistui. AI antoi katkelmallista dataa.")
+            return await interaction.followup.send("❌ Kysymyksen generointi epäonnistui.")
 
         embed = discord.Embed(
             title="🕹️ Päivän Pelikysymys",
             description=f"**{data['question']}**",
             color=0x3498db
         )
-        # Varmistetaan että vaihtoehdot on lista
         opts = data.get('options', ["Ei vaihtoehtoja"])
         options_text = "\n".join([f"{i+1}️⃣ {opt}" for i, opt in enumerate(opts)])
         
@@ -133,10 +150,8 @@ class AIToiminnot(commands.Cog):
         emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
         for i in range(len(opts)):
             if i < 4:
-                try:
-                    await msg.add_reaction(emojis[i])
-                except:
-                    continue
+                try: await msg.add_reaction(emojis[i])
+                except: continue
 
     @tasks.loop(hours=24)
     async def daily_loop(self):

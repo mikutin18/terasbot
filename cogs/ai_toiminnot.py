@@ -4,6 +4,7 @@ from discord.ext import commands, tasks
 import datetime
 import json
 import asyncio
+import ast
 
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
@@ -15,24 +16,27 @@ class AIToiminnot(commands.Cog):
         self.daily_loop.cancel()
 
     async def generoi_kysymys(self):
-        """Generoi kysymyksen tekoälyllä ja puhdistaa JSON-vastauksen."""
+        """Generoi kysymyksen tekoälyllä ja puhdistaa JSON-vastauksen huolellisesti."""
         if not hasattr(self.bot, 'ai') or self.bot.ai is None: 
             return None
             
         prompt = (
             "Luo suomenkielinen peliaiheinen kysymys neljällä vaihtoehdolla.\n"
-            "Vastaa VAIN JSON-muodossa:\n"
+            "Vastaa TIUKASTI vain JSON-muodossa, ilman markdown-koodeja:\n"
             "{\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
         )
         
         try:
-            # Käytetään dynaamista mallia ja lyhyttä aikarajaa
+            # Käytetään matalaa temperaturea (0.1), jotta JSON-muoto pysyy vakaana
             response = await asyncio.wait_for(
                 asyncio.to_thread(
                     self.bot.ai.models.generate_content,
                     model=self.bot.ai_malli,
                     contents=prompt,
-                    config={'max_output_tokens': 150, 'temperature': 0.7}
+                    config={
+                        'temperature': 0.1,
+                        'max_output_tokens': 250
+                    }
                 ), timeout=15.0)
 
             text = response.text.strip()
@@ -43,8 +47,15 @@ class AIToiminnot(commands.Cog):
                 end = text.rfind("}") + 1
                 text = text[start:end]
             
+            # Poistetaan koodiblokit
             text = text.replace("```json", "").replace("```", "").strip()
-            return json.loads(text)
+            
+            try:
+                return json.loads(text)
+            except json.JSONDecodeError:
+                # Jos AI käytti yksittäisiä lainausmerkkejä, ast.literal_eval pelastaa
+                return ast.literal_eval(text)
+                
         except Exception as e:
             print(f"❌ Kysymysvirhe ({self.bot.ai_malli}): {e}")
             return None
@@ -63,7 +74,6 @@ class AIToiminnot(commands.Cog):
                     contents=kysymys
                 ), timeout=25.0)
             
-            # Käytetään followupia deferin jälkeen
             await interaction.followup.send(response.text.strip()[:2000])
         except asyncio.TimeoutError:
             await interaction.followup.send("⚠️ Tekoälyltä kesti liian kauan vastata.")
@@ -86,13 +96,13 @@ class AIToiminnot(commands.Cog):
     @app_commands.command(name="testaa_kysymys", description="🧪 Lähetä testi-kysymys heti")
     @app_commands.checks.has_permissions(administrator=True)
     async def testaa_kysymys(self, interaction: discord.Interaction):
-        # TÄRKEÄÄ: Tämä estää "Sovellus ei vastannut" -virheen
+        # Antaa botille 15min aikaa vastata
         await interaction.response.defer(thinking=True)
         
         data = await self.generoi_kysymys()
         
         if not data or 'question' not in data:
-            return await interaction.followup.send(f"❌ Kysymyksen generointi epäonnistui. AI oli liian hidas tai antoi huonoa dataa.")
+            return await interaction.followup.send("❌ Kysymyksen generointi epäonnistui. AI antoi epäkelpoa dataa.")
 
         embed = discord.Embed(
             title="🕹️ Päivän Pelikysymys",
@@ -103,13 +113,14 @@ class AIToiminnot(commands.Cog):
         embed.add_field(name="Vaihtoehdot:", value=options_text, inline=False)
         embed.set_footer(text="Vastaa reagoimalla vastaavaan numeroon!")
         
-        # Followup on pakollinen deferin jälkeen
+        # Käytetään followupia, koska defer() on tehty
         msg = await interaction.followup.send(embed=embed)
         
-        # Lisätään reaktiot (msg on nyt WebhookMessage-objekti, johon voi lisätä reaktioita)
+        # Lisätään reaktiot
         emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
         for i in range(len(data['options'])):
-            await msg.add_reaction(emojis[i])
+            if i < 4:
+                await msg.add_reaction(emojis[i])
 
     @tasks.loop(hours=24)
     async def daily_loop(self):

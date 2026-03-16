@@ -17,14 +17,14 @@ class AIToiminnot(commands.Cog):
         self.daily_loop.cancel()
 
     async def generoi_kysymys(self):
-        """Generoi kysymyksen ja korjaa jopa katkenneen JSON-rakenteen lennosta."""
+        """Generoi kysymyksen tekoälyllä ja puhdistaa JSON-vastauksen varmasti."""
         if not hasattr(self.bot, 'ai') or self.bot.ai is None: 
             return None
             
         prompt = (
             "Luo LYHYT suomenkielinen peliaiheinen kysymys ja 4 vastausvaihtoehtoa.\n"
-            "PALAUTA VAIN PUHDAS JSON-OBJEKTI ILMAN SELITYSTÄ:\n"
-            "{\"question\": \"...\", \"options\": [\"...\", \"...\", \"...\", \"...\"]}"
+            "Vastaa VAIN JSON-muodossa, ilman markdown-koodeja tai selityksiä.\n"
+            "MUOTO: {\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
         )
         
         try:
@@ -36,36 +36,34 @@ class AIToiminnot(commands.Cog):
                     contents=prompt,
                     config={
                         'temperature': 0.1,
-                        'max_output_tokens': 150 # Lyhyt vastaus ei katkea niin helposti
+                        'max_output_tokens': 200 
                     }
                 ), timeout=15.0)
 
-            text = response.text.strip()
+            raw_text = response.text.strip()
             
-            # 1. JSON-siivous: Poimitaan vain aaltosulkeiden välinen sisältö
-            if "{" in text:
-                text = text[text.find("{"):]
-                
-                # 2. Hätäkorjaus: Jos AI jätti tekstin auki (kuten lokissasi näkyi)
-                # Lisätään puuttuvat lainausmerkit ja sulkeet
-                if text.count('"') % 2 != 0:
-                    text += '"'
-                if "]" not in text:
-                    text += ']}'
-                if "}" not in text:
-                    text += '}'
+            # 1. JSON-siivous: Etsitään tekstistä ensimmäinen { ja viimeinen }
+            # Tämä poistaa mahdolliset AI:n höpinät tai koodiblokit ympäriltä
+            match = re.search(r'\{.*\}', raw_text, re.DOTALL)
+            if not match:
+                print(f"⚠️ AI ei palauttanut kelvollista JSON-rakennetta. Teksti: {raw_text[:100]}")
+                return None
             
-            # 3. Yritetään standardia JSON-lukua
+            clean_json = match.group(0)
+            
+            # 2. Yritetään standardia JSON-lukua
             try:
-                return json.loads(text)
+                data = json.loads(clean_json)
+                # Varmistetaan, että tarvittavat kentät löytyvät
+                if 'question' in data and 'options' in data:
+                    return data
+                return None
             except json.JSONDecodeError:
-                # 4. Varajärjestelmä: ast.literal_eval on joustavampi heittomerkkien kanssa
+                # 3. Varajärjestelmä: ast.literal_eval jos JSON on hieman rikki (esim. ' vs ")
                 try:
-                    # Poistetaan mahdolliset vaaralliset kontrollimerkit ennen evaluointia
-                    clean_text = re.sub(r'[\x00-\x1F\x7F]', '', text)
-                    return ast.literal_eval(clean_text)
+                    return ast.literal_eval(clean_json)
                 except:
-                    print(f"❌ JSON-kriittinen virhe. Teksti oli: {text}")
+                    print(f"❌ JSON-käsittely epäonnistui: {clean_json}")
                     return None
                 
         except Exception as e:
@@ -129,7 +127,10 @@ class AIToiminnot(commands.Cog):
         emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
         for i in range(len(data.get('options', []))):
             if i < 4:
-                await msg.add_reaction(emojis[i])
+                try:
+                    await msg.add_reaction(emojis[i])
+                except:
+                    continue
 
     @tasks.loop(hours=24)
     async def daily_loop(self):

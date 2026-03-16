@@ -16,10 +16,11 @@ class TeräsBot(commands.Bot):
         self.db = None
         self.config_col = None
         self.ai = None
+        self.ai_malli = "gemini-1.5-flash" # Oletus
         self.start_time = datetime.datetime.now()
 
     async def setup_hook(self):
-        # 1. MongoDB Alustus (Ennen moduuleja)
+        # 1. MongoDB
         uri = os.getenv("MONGODB_URI")
         if uri:
             try:
@@ -30,19 +31,33 @@ class TeräsBot(commands.Bot):
             except Exception as e:
                 print(f"❌ MongoDB virhe: {e}")
 
-        # 2. Gemini AI Alustus (v1beta korjaa 404-virheet)
+        # 2. Gemini AI
         ai_key = os.getenv("GEMINI_API_KEY")
         if ai_key:
             try:
-                self.ai = genai.Client(
-                    api_key=ai_key, 
-                    http_options={'api_version': 'v1beta'}
-                )
+                self.ai = genai.Client(api_key=ai_key, http_options={'api_version': 'v1beta'})
                 print("✅ Gemini AI alustettu (v1beta).")
+                
+                # LISTATAAN MALLIT JA VALITAAN PARAS
+                print("🔍 Etsitään käytettävissä olevia malleja...")
+                available_models = []
+                for m in self.ai.models.list():
+                    # Suodatetaan vain ne, jotka tukevat tekstin generointia
+                    if 'generateContent' in m.supported_methods:
+                        available_models.append(m.name)
+                
+                if available_models:
+                    # Valitaan flash-malli jos löytyy, muuten ekana oleva
+                    flash_models = [m for m in available_models if "flash" in m]
+                    self.ai_malli = flash_models[0] if flash_models else available_models[0]
+                    print(f"🎯 Valittu AI-malli: {self.ai_malli}")
+                else:
+                    print("⚠️ Ei löytynyt generointiin sopivia malleja.")
+                    
             except Exception as e:
-                print(f"❌ AI-virhe: {e}")
+                print(f"❌ AI-alustusvirhe: {e}")
 
-        # 3. Moduulien lataus
+        # 3. Cogs
         if os.path.exists("./cogs"):
             for filename in os.listdir("./cogs"):
                 if filename.endswith(".py"):
@@ -59,24 +74,21 @@ class TeräsBot(commands.Bot):
         print(f"🚀 {self.user} livenä!")
         print(f"⏰ Käynnistyi: {self.start_time.strftime('%H:%M:%S')}")
         print("---")
-        
-        # Odotetaan hetki, että kaikki on varmasti vakaata
         await asyncio.sleep(5)
         await self.generoi_hype()
 
     async def generoi_hype(self):
         if self.ai is None: return
         try:
-            # v1beta:ssä gemini-1.5-flash on varmimmin toimiva nimi
             response = await asyncio.to_thread(
                 self.ai.models.generate_content,
-                model="gemini-1.5-flash",
-                contents="Kirjoita lyhyt, energinen ja suomenkielinen tervehdys botin käynnistymisen kunniaksi."
+                model=self.ai_malli,
+                contents="Kirjoita lyhyt, energinen suomenkielinen tervehdys botin käynnistymisestä."
             )
             if response and response.text:
                 print(f"✨ Hype: {response.text.strip()}")
         except Exception as e:
-            print(f"❌ Hype-virhe: {e}")
+            print(f"❌ Hype-virhe ({self.ai_malli}): {e}")
 
 if __name__ == "__main__":
     bot = TeräsBot()

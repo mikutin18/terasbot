@@ -16,9 +16,10 @@ class Viihde(commands.Cog):
     @app_commands.command(name="vitsi", description="🤣 Anna tekoälyn kertoa satunnainen vitsi")
     async def vitsi(self, interaction: discord.Interaction):
         await interaction.response.defer()
+        
         if hasattr(self.bot, 'ai') and self.bot.ai:
             try:
-                prompt = "Kerro yksi lyhyt, hauska suomenkielinen puujalkavitsi. Vastaa vain vitsillä."
+                prompt = "Kerro lyhyt ja hauska suomenkielinen puujalkavitsi. Vastaa vain vitsillä."
                 response = await asyncio.to_thread(
                     self.bot.ai.models.generate_content,
                     model="gemini-1.5-flash",
@@ -33,7 +34,6 @@ class Viihde(commands.Cog):
 
     @app_commands.command(name="ennustus", description="🔮 Kysy kristallipallolta AI-ennustus")
     async def ennustus(self, interaction: discord.Interaction, kysymys: str):
-        """Antaa mystisen ennustuksen tekoälyä hyödyntäen."""
         await interaction.response.defer()
 
         embed = discord.Embed(
@@ -45,7 +45,7 @@ class Viihde(commands.Cog):
 
         if hasattr(self.bot, 'ai') and self.bot.ai:
             try:
-                prompt = f"Toimi mystisenä kristallipallona. Käyttäjä kysyy: '{kysymys}'. Anna lyhyt, tunnelmallinen ja hieman arvoituksellinen suomenkielinen ennustus. Max 2 lausetta."
+                prompt = f"Toimi mystisenä kristallipallona. Käyttäjä kysyy: '{kysymys}'. Anna lyhyt, mystinen suomenkielinen ennustus."
                 response = await asyncio.to_thread(
                     self.bot.ai.models.generate_content,
                     model="gemini-1.5-flash",
@@ -53,28 +53,19 @@ class Viihde(commands.Cog):
                 )
                 vastaus = response.text.strip()
             except Exception as e:
-                print(f"❌ AI-ennustus virhe: {e}")
-                vastaus = "Sumu peittää näkymän juuri nyt... Yritä myöhemmin uudelleen."
+                vastaus = "Tähdet ovat sumun peitossa..."
         else:
-            vastaus = random.choice(["Kyllä!", "En usko.", "Tähdet ovat epäselvät."])
+            vastaus = "Kyllä!"
 
         embed.add_field(name="Vastaus:", value=f"*{vastaus}*", inline=False)
-        embed.set_footer(text=f"Kysyjänä {interaction.user.display_name}")
-        
         await interaction.followup.send(embed=embed)
 
     @app_commands.command(name="rakkausmittari", description="💖 Testaa yhteensopivuus")
     async def love(self, interaction: discord.Interaction, kohde: discord.Member):
         prosentti = random.randint(0, 100)
-        taytetty = prosentti // 10
-        mittari = "❤️" * taytetty + "🖤" * (10 - taytetty)
-
-        embed = discord.Embed(
-            title="💖 Rakkausmittari",
-            description=f"**{interaction.user.display_name}** + **{kohde.display_name}**",
-            color=0xff1493
-        )
-        embed.add_field(name="Tulos", value=f"**{prosentti}%**", inline=True)
+        mittari = "❤️" * (prosentti // 10) + "🖤" * (10 - (prosentti // 10))
+        embed = discord.Embed(title="💖 Rakkausmittari", color=0xff1493)
+        embed.add_field(name="Tulos", value=f"**{prosentti}%**")
         embed.add_field(name="Mittari", value=mittari, inline=False)
         await interaction.response.send_message(embed=embed)
 

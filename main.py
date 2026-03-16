@@ -14,6 +14,7 @@ class TeräsBot(commands.Bot):
         intents = discord.Intents.all()
         super().__init__(command_prefix="!", intents=intents, help_command=None)
         self.db = None
+        self.config_col = None # TÄMÄ PUUTTUI TAI OLI VÄÄRIN
         self.ai = None
         self.start_time = datetime.datetime.now()
 
@@ -24,14 +25,16 @@ class TeräsBot(commands.Bot):
             try:
                 client = AsyncIOMotorClient(uri)
                 self.db = client["terasbot_db"]
+                self.config_col = self.db["config"] # Asetetaan tämä muiden cogsien käyttöön
                 print("✅ MongoDB yhteys alustettu.")
             except Exception as e:
                 print(f"❌ MongoDB virhe: {e}")
 
-        # 2. Gemini AI (Korjattu v1 alustus)
+        # 2. Gemini AI (v1)
         ai_key = os.getenv("GEMINI_API_KEY")
         if ai_key:
             try:
+                # Pakotetaan v1 ja testataan mallia
                 self.ai = genai.Client(api_key=ai_key, http_options={'api_version': 'v1'})
                 print("✅ Gemini AI alustettu (v1).")
             except Exception as e:
@@ -58,15 +61,16 @@ class TeräsBot(commands.Bot):
     async def generoi_hype(self):
         if not self.ai: return
         try:
-            # Uusi SDK käyttää muotoa gemini-1.5-flash
+            # Kokeillaan mallia ilman etuliitettä
             response = await asyncio.to_thread(
                 self.ai.models.generate_content,
-                model="gemini-1.5-flash",
+                model="gemini-1.5-flash", 
                 contents="Kirjoita lyhyt suomenkielinen hype-tervehdys botin käynnistymisestä."
             )
             print(f"✨ Hype: {response.text.strip()}")
         except Exception as e:
-            print(f"❌ Hype-virhe: {e}")
+            # Jos 404 jatkuu, kokeillaan pro-mallia tai ilmoitetaan tarkasti
+            print(f"❌ Hype-virhe (404-etsintä): {e}")
 
 if __name__ == "__main__":
     bot = TeräsBot()

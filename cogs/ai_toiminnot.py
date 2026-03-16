@@ -11,6 +11,9 @@ class AIToiminnot(commands.Cog):
         if not self.daily_loop.is_running():
             self.daily_loop.start()
 
+    def cog_unload(self):
+        self.daily_loop.cancel()
+
     async def generoi_kysymys(self):
         if self.bot.ai is None: return None
         prompt = (
@@ -33,20 +36,16 @@ class AIToiminnot(commands.Cog):
 
     @app_commands.command(name="kysy", description="🤖 Keskustele tekoälyn kanssa")
     async def kysy(self, interaction: discord.Interaction, kysymys: str):
-        """Yleinen keskustelukomento, joka käyttää dynaamista mallia."""
         await interaction.response.defer()
         if self.bot.ai is None:
             return await interaction.followup.send("❌ AI-yhteyttä ei ole muodostettu.")
-
         try:
             response = await asyncio.to_thread(
                 self.bot.ai.models.generate_content,
                 model=self.bot.ai_malli,
                 contents=kysymys
             )
-            vastaus = response.text.strip()
-            # Discord viestin pituusraja on 2000 merkkiä
-            await interaction.followup.send(vastaus[:2000])
+            await interaction.followup.send(response.text.strip()[:2000])
         except Exception as e:
             await interaction.followup.send(f"⚠️ Virhe keskustelussa: {e}")
 
@@ -61,6 +60,29 @@ class AIToiminnot(commands.Cog):
             upsert=True
         )
         await interaction.response.send_message(f"✅ Kanava asetettu: {kanava.mention}", ephemeral=True)
+
+    # --- TÄMÄ PUUTTUI ---
+    @app_commands.command(name="testaa_kysymys", description="🧪 Lähetä testi-kysymys heti")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def testaa_kysymys(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        data = await self.generoi_kysymys()
+        
+        if not data:
+            return await interaction.followup.send(f"❌ Kysymyksen generointi epäonnistui.")
+
+        embed = discord.Embed(
+            title="🕹️ Päivän Pelikysymys (Testi)",
+            description=f"**{data['question']}**",
+            color=discord.Color.blue()
+        )
+        options_text = "\n".join([f"{i+1}️⃣ {opt}" for i, opt in enumerate(data['options'])])
+        embed.add_field(name="Vaihtoehdot:", value=options_text, inline=False)
+        
+        msg = await interaction.followup.send(embed=embed)
+        for emoji in ["1️⃣", "2️⃣", "3️⃣", "4️⃣"][:len(data['options'])]:
+            await msg.add_reaction(emoji)
+    # ----------------------
 
     @tasks.loop(hours=24)
     async def daily_loop(self):

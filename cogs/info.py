@@ -12,17 +12,17 @@ class Info(commands.Cog):
     async def status(self, interaction: discord.Interaction):
         await interaction.response.defer()
         
-        # 1. MongoDB tarkistus (Käytetään botin config_col tai db-attribuuttia)
+        # 1. MongoDB tarkistus
         db_status = "✅ Yhdistetty" if hasattr(self.bot, 'config_col') and self.bot.config_col is not None else "❌ Katkos"
         
         # 2. AI-tilan tarkistus
         if hasattr(self.bot, 'ai') and self.bot.ai is not None:
-            malli_nimi = getattr(self.bot, 'ai_malli', 'Gemini 2.5 Flash')
+            malli_nimi = getattr(self.bot, 'ai_malli', 'Gemini 2.0 Flash')
             ai_status = f"✅ Valmiina ({malli_nimi})"
         else:
             ai_status = "⚠️ Ei alustettu"
         
-        # 3. Tarkistetaan onko AI-toiminnot ladattu (AIToiminnot-cog)
+        # 3. Tarkistetaan onko AI-toiminnot ladattu
         muisti_status = "🧠 Aktiivinen" if self.bot.get_cog('AIToiminnot') else "🔴 Pois päältä"
         ping = round(self.bot.latency * 1000)
         
@@ -57,7 +57,7 @@ class Info(commands.Cog):
     async def help_command(self, interaction: discord.Interaction):
         await interaction.response.defer()
         
-        malli = getattr(self.bot, 'ai_malli', 'AI')
+        malli = getattr(self.bot, 'ai_malli', 'Gemini 2.0 Flash')
         
         embed = discord.Embed(
             title="TeräsBot — Ohjekirja", 
@@ -71,16 +71,22 @@ class Info(commands.Cog):
             inline=False
         )
         
-        # Korjattu Twitch-komentojen ryhmittely (striimit.py:n mukaan)
         embed.add_field(
             name="📺 Twitch-automaatio", 
-            value="`/twitch lisää`, `/twitch poista`, `/twitch lista`, `/twitch aseta_kanava` ", 
+            value="`/twitch_lisaa`, `/twitch_poista`, `/twitch_lista`, `/twitch_aseta_kanava` ", 
             inline=False
         )
         
         embed.add_field(
             name=f"🤖 Tekoäly ({malli})", 
             value="`/kysy`, `/testaa_kysymys`, `/vitsi` ", 
+            inline=False
+        )
+
+        # UUSI KATEGORIA
+        embed.add_field(
+            name="🌦️ Sää", 
+            value="`/sää [paikkakunta]` — Reaaliaikaiset tiedot ja AI-pukeutumisneuvot.", 
             inline=False
         )
         
@@ -96,7 +102,7 @@ class Info(commands.Cog):
             inline=False
         )
         
-        embed.set_footer(text=f"TeräsBot 2026 • Versio 2.9.1 (Stable)")
+        embed.set_footer(text="TeräsBot 2026 • Versio 2.9.2 (Stable)")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         await interaction.followup.send(embed=embed)

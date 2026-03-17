@@ -1,60 +1,103 @@
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
-import datetime
+from google import genai  # Uusi kirjasto
 import os
-import json
-import asyncio
-from google import genai
+import random
+from datetime import datetime
 
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.muisti_raja = 10
+        # Uusi tapa alustaa Gemini 1.5 Flash
+        self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
         
-        api_key = os.getenv("GEMINI_API_KEY")
-        if api_key:
-            # Käytetään uutta google.genai Clientia
-            self.client = genai.Client(api_key=api_key)
-            print("✅ AI-toiminnot: Uusi google.genai alustettu.")
-        else:
-            self.client = None
-            print("❌ AI-toiminnot: API-avain puuttuu!")
-
         if not self.daily_loop.is_running():
             self.daily_loop.start()
 
-    async def hae_muisti(self, user_id):
-        if not hasattr(self.bot, 'db'): return []
-        data = await self.bot.db.ai_muisti.find_one({"user_id": user_id})
-        return data.get("historia", []) if data else []
+    def cog_unload(self):
+        self.daily_loop.cancel()
 
-    @app_commands.command(name="kysy", description="Keskustele tekoälyn kanssa")
-    async def ask(self, interaction: discord.Interaction, kysymys: str):
-        await interaction.response.defer()
-        if not self.client: return await interaction.followup.send("❌ AI ei käytössä.")
+    # --- 1. YLEINEN AI-CHAT ---
+    @app_commands.command(name="aseta_ai_kanava", description="📍 Aseta kanava jatkuvalle AI-keskustelulle")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_ai_chat(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild_id},
+            {"$set": {"ai_channel": kanava.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ AI-keskustelukanava asetettu: {kanava.mention}")
 
-        try:
-            # Uusi syntaksi: models.generate_content
-            response = await asyncio.to_thread(
-                self.client.models.generate_content,
-                model="gemini-1.5-flash",
-                contents=kysymys
+    # --- 2. PÄIVÄN KYSYMYS ASETUKSET ---
+    @app_commands.command(name="aseta_paivankysymys", description="📍 Aseta kanava automaattisille päivän kysymyksille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_daily_q(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild_id},
+            {"$set": {"daily_q_channel": kanava.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Päivän kysymykset ilmestyvät tänne: {kanava.mention}")
+
+    @app_commands.command(name="aseta_paivankysymys_aika", description="⏰ Aseta lähetysaika (0-23)")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_daily_time(self, interaction: discord.Interaction, tunti: int):
+        if 0 <= tunti <= 23:
+            await self.bot.config_col.update_one(
+                {"guild_id": interaction.guild_id},
+                {"$set": {"daily_q_time": tunti}},
+                upsert=True
             )
-            vastaus = response.text
-            
-            if len(vastaus) > 2000:
-                await interaction.followup.send(vastaus[:2000])
-            else:
-                await interaction.followup.send(vastaus)
-        except Exception as e:
-            print(f"❌ AI-virhe: {e}")
-            await interaction.followup.send("🤖 Yhteys pätkii...")
+            await interaction.response.send_message(f"✅ Päivän kysymys lähetetään nyt klo {tunti}:00.")
+        else:
+            await interaction.response.send_message("❌ Syötä tunti väliltä 0-23.")
 
-    @tasks.loop(minutes=1)
+    # --- 3. TESTIKOMENTO ---
+    @app_commands.command(name="testi_kysymys", description="🕵️ Testaa päivän kysymyksen generointia")
+    async def test_q(self, interaction: discord.Interaction):
+        await interaction.response.defer(thinking=True)
+        try:
+            tyylit = ["hauska", "syvällinen", "nörtti", "outo"]
+            valittu = random.choice(tyylit)
+            prompt = f"Keksi yksi {valittu} kysymys suomeksi Discord-yhteisölle. Vain kysymys."
+            
+            # Uusi tapa generoida sisältöä
+            response = self.client.models.generate_content(
+                model="gemini-1.5-flash", 
+                contents=prompt
+            )
+            
+            embed = discord.Embed(title="🤔 Testikysymys", description=response.text, color=0x3498db)
+            embed.set_footer(text=f"Tyyli: {valittu} • TeräsBot AI")
+            await interaction.followup.send(embed=embed)
+        except Exception as e:
+            await interaction.followup.send(f"❌ Virhe: {e}")
+
+    # --- AUTOMAATTINEN LOOPPI ---
+    @tasks.loop(hours=1)
     async def daily_loop(self):
-        # (Sama logiikka kuin aiemmin...)
-        pass
+        now = datetime.now()
+        cursor = self.bot.config_col.find({"daily_q_channel": {"$exists": True}})
+        async for config in cursor:
+            target_hour = config.get("daily_q_time", 9)
+            if now.hour == target_hour:
+                channel = self.bot.get_channel(config["daily_q_channel"])
+                if channel:
+                    try:
+                        tyylit = ["hauska", "syvällinen", "nörtti", "outo"]
+                        prompt = f"Keksi yksi {random.choice(tyylit)} kysymys suomeksi Discord-yhteisölle. Vain kysymys."
+                        
+                        response = self.client.models.generate_content(
+                            model="gemini-1.5-flash", 
+                            contents=prompt
+                        )
+                        
+                        embed = discord.Embed(title="🤔 Päivän Kysymys!", description=response.text, color=0x3498db)
+                        embed.set_footer(text=f"Klo {target_hour}:00 • TeräsBot AI")
+                        await channel.send(embed=embed)
+                    except Exception as e:
+                        print(f"Loop-virhe: {e}")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

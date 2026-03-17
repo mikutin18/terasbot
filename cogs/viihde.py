@@ -46,10 +46,6 @@ class Viihde(commands.Cog):
         tulos = random.choice(["Kruuna", "Klaava"])
         await interaction.response.send_message(f"🪙 Kolikko lensi ja tulos on: **{tulos}**!")
 
-    @app_commands.command(name="noppa", description="🎲 Heitä noppaa (1-6)")
-    async def dice_roll(self, interaction: discord.Interaction):
-        await interaction.response.send_message(f"🎲 Heitit noppaa ja sait: **{random.randint(1, 6)}**!")
-
     @app_commands.command(name="kps", description="✂️ Kivi, paperi, sakset")
     async def kps(self, interaction: discord.Interaction, valinta: str):
         valinta = valinta.lower()

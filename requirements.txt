@@ -2,6 +2,8 @@ discord.py
 yt-dlp
 motor
 python-dotenv
-google-generativeai
+google-genai
 aiohttp
 pytz
+psutil
+Pillow

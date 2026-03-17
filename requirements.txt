@@ -8,3 +8,4 @@ pytz
 psutil
 Pillow
 PyNaCl
+static-ffmpeg

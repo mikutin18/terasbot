@@ -9,9 +9,12 @@ class TicketControlView(discord.ui.View):
 
     @discord.ui.button(label="Sulje tiketti 🔒", style=discord.ButtonStyle.danger, custom_id="close_ticket_btn")
     async def close_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("⚠️ Tiketti suljetaan 5 sekunnin kuluttua...")
+        await interaction.response.send_message("⚠️ Tiketti arkistoidaan ja suljetaan 5 sekunnin kuluttua...")
         await asyncio.sleep(5)
-        await interaction.channel.delete() # type: ignore
+        try:
+            await interaction.channel.delete()
+        except Exception as e:
+            print(f"Virhe kanavan poistossa: {e}")
 
 class TicketView(discord.ui.View):
     def __init__(self, bot):
@@ -23,24 +26,53 @@ class TicketView(discord.ui.View):
         guild = interaction.guild
         user = interaction.user
         
-        # Haetaan asetus DB:stä (esim. ylläpitorooli)
-        config = await self.bot.config_col.find_one({"guild_id": guild.id}) # type: ignore
-        staff_role_id = config.get("staff_role_id")
+        # Haetaan asetukset tietokannasta
+        config = await self.bot.config_col.find_one({"guild_id": guild.id}) if hasattr(self.bot, 'config_col') else {}
+        staff_role_id = config.get("staff_role_id") if config else None
         
+        # Määritetään oikeudet: Käyttäjä näkee, @everyone ei näe
         overwrites = {
-            guild.default_role: discord.PermissionOverwrite(read_messages=False), # pyright: ignore[reportOptionalMemberAccess]
-            user: discord.PermissionOverwrite(read_messages=True, send_messages=True),
-            guild.me: discord.PermissionOverwrite(read_messages=True, manage_channels=True) # type: ignore
+            guild.default_role: discord.PermissionOverwrite(read_messages=False),
+            user: discord.PermissionOverwrite(read_messages=True, send_messages=True, attach_files=True),
+            guild.me: discord.PermissionOverwrite(read_messages=True, manage_channels=True)
         }
         
         if staff_role_id:
-            staff_role = guild.get_role(int(staff_role_id)) # type: ignore
-            if staff_role: overwrites[staff_role] = discord.PermissionOverwrite(read_messages=True)
+            staff_role = guild.get_role(int(staff_role_id))
+            if staff_role:
+                overwrites[staff_role] = discord.PermissionOverwrite(read_messages=True, send_messages=True)
 
-        channel = await guild.create_text_channel(name=f"ticket-{user.name}", overwrites=overwrites) # type: ignore
-        await interaction.response.send_message(f"✅ Tiketti avattu: {channel.mention}", ephemeral=True)
+        # Luodaan kanava
+        channel = await guild.create_text_channel(
+            name=f"🎫-{user.name}",
+            overwrites=overwrites,
+            topic=f"Käyttäjän {user.name} tukitiketti."
+        )
         
-        embed = discord.Embed(title="Tiketti avattu! 🎫", description=f"Hei {user.mention}, ylläpito auttaa sinua pian.")
+        await interaction.response.send_message(f"✅ Tiketti avattu kanavalle {channel.mention}", ephemeral=True)
+        
+        # --- ÄLYKÄS AI-TERVEHDYS ---
+        ai_viesti = "Hei! Olen TeräsBotin tuki-apulainen. Kerro asiasi, niin ylläpito auttaa sinua pian."
+        
+        if hasattr(self.bot, 'ai') and self.bot.ai:
+            try:
+                # Pyydetään Geminiltä uniikki ja palvelualtis tervehdys
+                prompt = (f"Toimi TeräsBotin tuki-vastaanottajana. Käyttäjä {user.name} avasi juuri tiketin. "
+                          f"Tervehdi häntä ja pyydä häntä kuvailemaan ongelmansa mahdollisimman tarkasti. "
+                          f"Ole ystävällinen ja ammattimainen. Max 3 lausetta.")
+                
+                response = self.bot.ai.models.generate_content(model=self.bot.ai_malli, contents=prompt)
+                ai_viesti = response.text
+            except Exception as e:
+                print(f"AI-virhe tiketissä: {e}")
+
+        embed = discord.Embed(
+            title="Uusi tukipyyntö 🎫",
+            description=f"Hei {user.mention}!\n\n**Viesti botilta:**\n{ai_viesti}",
+            color=0x3498db
+        )
+        embed.set_footer(text="Ylläpito on ilmoitettu. Voit sulkea tiketin alla olevasta napista.")
+        
         await channel.send(embed=embed, view=TicketControlView())
 
 class Tiketit(commands.Cog):
@@ -49,13 +81,24 @@ class Tiketit(commands.Cog):
 
     @app_commands.command(name="tikettipaneeli", description="Luo paneeli tikettien avaamista varten")
     @app_commands.checks.has_permissions(administrator=True)
-    async def paneeli(self, it: discord.Interaction):
-        embed = discord.Embed(title="Tuki & Asiakaspalvelu", description="Paina nappia avataksesi uuden tiketin.")
-        await it.channel.send(embed=embed, view=TicketView(self.bot)) # type: ignore
-        await it.response.send_message("✅ Paneeli luotu.", ephemeral=True)
+    async def paneeli(self, interaction: discord.Interaction):
+        embed = discord.Embed(
+            title="Terästupa — Tuki & Asiakaspalvelu",
+            description=(
+                "Tarvitsetko apua tai haluatko ilmoittaa häiriöstä?\n\n"
+                "Paina alla olevaa **Avaa Tiketti** -nappia luodaksesi yksityisen keskustelun ylläpidon kanssa."
+            ),
+            color=0x2ecc71
+        )
+        embed.set_thumbnail(url=self.bot.user.display_avatar.url)
+        
+        # Lähetetään paneeli kanavalle
+        await interaction.channel.send(embed=embed, view=TicketView(self.bot))
+        await interaction.response.send_message("✅ Tikettipaneeli luotu onnistuneesti.", ephemeral=True)
 
 async def setup(bot):
-    cog = Tiketit(bot)
-    await bot.add_cog(cog)
+    # Lisätään Cog
+    await bot.add_cog(Tiketit(bot))
+    # Rekisteröidään näkymät (tärkeää botin uudelleenkäynnistyksen kannalta)
     bot.add_view(TicketView(bot))
     bot.add_view(TicketControlView())

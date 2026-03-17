@@ -2,177 +2,173 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 import datetime
+import os
 import json
 import asyncio
-import ast
-import re
+from google import genai
 
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        self.client = getattr(bot, 'ai', None)
+        self.muisti_raja = 10
+
+        # Alustetaan Gemini v1-pakotuksella
+        if not self.client:
+            api_key = os.getenv("GEMINI_API_KEY")
+            if api_key:
+                try:
+                    self.client = genai.Client(
+                        api_key=api_key,
+                        http_options={'api_version': 'v1'}
+                    )
+                    print("✅ AI-toiminnot: Client alustettu (v1).")
+                except Exception as e:
+                    print(f"❌ AI-Client virhe: {e}")
+
         if not self.daily_loop.is_running():
             self.daily_loop.start()
 
     def cog_unload(self):
         self.daily_loop.cancel()
 
-    async def generoi_kysymys(self):
-        """Generoi kysymyksen tekoälyllä ja puhdistaa JSON-vastauksen varmasti."""
-        if not hasattr(self.bot, 'ai') or self.bot.ai is None: 
-            return None
-            
-        prompt = (
-            "Luo LYHYT suomenkielinen peliaiheinen kysymys ja 4 vastausvaihtoehtoa.\n"
-            "Vastaa TIUKASTI vain JSON-muodossa ilman markdown-koodeja tai selityksiä.\n"
-            "MUOTO: {\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
-        )
-        
-        try:
-            response = await asyncio.wait_for(
-                asyncio.to_thread(
-                    self.bot.ai.models.generate_content,
-                    model=self.bot.ai_malli,
-                    contents=prompt,
-                    config={
-                        'temperature': 0.1,
-                        'max_output_tokens': 400
-                    }
-                ), timeout=15.0)
+    async def hae_muisti(self, user_id):
+        if not hasattr(self.bot, 'db'): return []
+        data = await self.bot.db.ai_muisti.find_one({"user_id": user_id})
+        return data.get("historia", []) if data else []
 
-            raw_text = response.text.strip()
-            match = re.search(r'\{.*\}', raw_text, re.DOTALL)
+    async def tallenna_muisti(self, user_id, viesti, vastaus):
+        if not hasattr(self.bot, 'db'): return
+        hist = await self.hae_muisti(user_id)
+        hist.append({"role": "user", "parts": [{"text": viesti}]})
+        hist.append({"role": "model", "parts": [{"text": vastaus}]})
+        if len(hist) > self.muisti_raja * 2: hist = hist[-20:]
+        await self.bot.db.ai_muisti.update_one({"user_id": user_id}, {"$set": {"historia": hist}}, upsert=True)
+
+    async def generoi_kysymys(self):
+        """Luo tekoälyllä päivän kysymyksen JSON-muodossa."""
+        if not self.client: return None
+        prompt = "Luo suomenkielinen päivän peliaiheinen kysymys. Vastaa VAIN JSON-muodossa: {\"question\": \"teksti\", \"options\": [\"v1\", \"v2\", \"v3\", \"v4\"]}"
+        try:
+            response = await asyncio.to_thread(
+                self.client.models.generate_content,
+                model="gemini-1.5-flash",
+                contents=prompt
+            )
+            text = response.text.strip()
+            # Puhdistetaan JSON-vastaus
+            if "```json" in text:
+                text = text.split("```json")[1].split("```")[0].strip()
+            elif "```" in text:
+                text = text.split("```")[1].split("```")[0].strip()
             
-            if not match:
-                if '{"question":' in raw_text:
-                    raw_text += ' ["A", "B", "C", "D"]}' if '"options":' in raw_text else ', "options": ["A", "B", "C", "D"]}'
-                    match = re.search(r'\{.*\}', raw_text, re.DOTALL)
-                
-                if not match:
-                    print(f"⚠️ AI ei palauttanut kelvollista JSONia.")
-                    return None
-            
-            clean_json = match.group(0)
-            
-            try:
-                data = json.loads(clean_json)
-                if 'question' in data and 'options' in data:
-                    return data
-            except json.JSONDecodeError:
-                try:
-                    return ast.literal_eval(clean_json)
-                except:
-                    return None
-                
+            return json.loads(text)
         except Exception as e:
             print(f"❌ Kysymysvirhe: {e}")
             return None
 
-    @app_commands.command(name="kysy", description="🤖 Keskustele tekoälyn kanssa")
-    async def kysy(self, interaction: discord.Interaction, kysymys: str):
-        """Keskustele tekoälyn kanssa ilman geneerisiä robottivastauksia."""
-        await interaction.response.defer(thinking=True)
-        if self.bot.ai is None:
-            return await interaction.followup.send("❌ AI-yhteyttä ei ole muodostettu.")
-        
-        # Tiukka ohjeistus persoonalliseen vastaukseen
-        ohjeistettu_kysymys = (
-            "Vastaa seuraavaan kysymykseen suoraan ja persoonallisesti. "
-            "ÄLÄ mainitse olevasi tekoäly, kielimalli tai ettet voi kokea tunteita. "
-            "Älä selitä rajoituksiasi tai fyysisen olemuksesi puutetta. "
-            "Vastaa asiantuntevasti ja ytimekkäästi: \n\n"
-        ) + kysymys
+    @tasks.loop(minutes=1)
+    async def daily_loop(self):
+        """Tarkistaa minuutin välein, onko jollain palvelimella aika lähettää kysymys."""
+        await self.bot.wait_until_ready()
+        now = datetime.datetime.now()
+        current_time_str = now.strftime("%H:%M")
+        today = now.strftime("%Y-%m-%d")
 
+        # Etsitään palvelimet, joilla on kanava asetettu
+        cursor = self.bot.config_col.find({"daily_q_channel": {"$exists": True}})
+        async for config in cursor:
+            # Tarkistetaan onko kysymys jo lähetetty tänään
+            if config.get("last_q_date") == today:
+                continue
+            
+            # Haetaan palvelimen asetettu aika (oletus 10:00)
+            target_time = config.get("daily_q_time", "10:00")
+            
+            if current_time_str == target_time:
+                channel = self.bot.get_channel(int(config["daily_q_channel"]))
+                if not channel: continue
+
+                data = await self.generoi_hype_kysymys() # Käytetään parannettua generointia
+                if not data: data = await self.generoi_kysymys() # Fallback
+
+                if data and channel:
+                    emojis = ["🇦", "🇧", "🇨", "🇩"]
+                    opt_str = "\n".join([f"{emojis[i]} {opt}" for i, opt in enumerate(data["options"])])
+                    embed = discord.Embed(
+                        title="🎮 Päivän Kysymys", 
+                        description=f"**{data['question']}**\n\n{opt_str}", 
+                        color=0x3498db,
+                        timestamp=discord.utils.utcnow()
+                    )
+                    embed.set_footer(text="Vastaa reagoimalla!")
+                    
+                    try:
+                        msg = await channel.send(embed=embed)
+                        for e in emojis: await msg.add_reaction(e)
+                        
+                        # Merkitään lähetetyksi
+                        await self.bot.config_col.update_one(
+                            {"_id": config["_id"]}, 
+                            {"$set": {"last_q_date": today}}
+                        )
+                    except Exception as e:
+                        print(f"❌ Virhe kysymyksen lähetyksessä: {e}")
+
+    async def generoi_hype_kysymys(self):
+        """Yrittää luoda vapaamuotoisemman kysymyksen AI:lla."""
+        # Tähän voi lisätä hienosäätöä myöhemmin
+        return await self.generoi_kysymys()
+
+    @app_commands.command(name="kysy", description="Keskustele tekoälyn kanssa")
+    async def ask(self, interaction: discord.Interaction, kysymys: str):
+        await interaction.response.defer()
+        historia = await self.hae_muisti(interaction.user.id)
+        
         try:
-            response = await asyncio.wait_for(
-                asyncio.to_thread(
-                    self.bot.ai.models.generate_content,
-                    model=self.bot.ai_malli,
-                    contents=ohjeistettu_kysymys
-                ), timeout=25.0)
+            response = await asyncio.to_thread(
+                self.client.models.generate_content,
+                model="gemini-1.5-flash",
+                contents=kysymys
+            )
+            vastaus = response.text
+            await self.tallenna_muisti(interaction.user.id, kysymys, vastaus)
             
-            vastaus = response.text.strip()
-            
-            # Automaattinen siivous kielletyille fraaseille
-            kielletyt = [
-                "Olen tekoäly", "En voi fyysisesti", "Minulla ei ole tunteita", 
-                "Tekoälynä en", "Minulla ei ole omaa tahtoa", "Kielimallina"
-            ]
-            for fraasi in kielletyt:
-                if vastaus.lower().startswith(fraasi.lower()):
-                    vastaus = re.sub(f"^{fraasi}[:,\s\.]*", "", vastaus, flags=re.IGNORECASE).strip()
-            
-            # Varmistetaan että vastaus alkaa isolla alkukirjaimella siivouksen jälkeen
-            if vastaus:
-                vastaus = vastaus[0].upper() + vastaus[1:]
-
-            await interaction.followup.send(vastaus[:2000])
-            
-        except asyncio.TimeoutError:
-            await interaction.followup.send("⚠️ Tekoälyltä kesti liian kauan vastata.")
+            # Discord viestiraja 2000 merkkiä
+            if len(vastaus) > 2000:
+                for i in range(0, len(vastaus), 2000):
+                    await interaction.followup.send(vastaus[i:i+2000])
+            else:
+                await interaction.followup.send(vastaus)
         except Exception as e:
-            await interaction.followup.send(f"⚠️ Virhe keskustelussa: {e}")
+            print(f"❌ Kysy-virhe: {e}")
+            await interaction.followup.send("🤖 Tekniikka pätkii, kokeile kohta uudestaan.")
 
-    @app_commands.command(name="aseta_kysymyskanava", description="⚙️ Aseta kanava päivän pelikysymyksille")
+    @app_commands.command(name="aseta_kysymysaika", description="🕒 Aseta kellonaika päivän kysymykselle (esim. 09:30)")
     @app_commands.checks.has_permissions(administrator=True)
-    async def aseta_kanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        if self.bot.config_col is None:
-            return await interaction.response.send_message("❌ DB-yhteyttä ei ole.", ephemeral=True)
-        
+    async def set_q_time(self, interaction: discord.Interaction, aika: str):
+        # Validoiminen HH:MM muodossa
+        try:
+            datetime.datetime.strptime(aika, "%H:%M")
+        except ValueError:
+            return await interaction.response.send_message("❌ Väärä muoto! Käytä muotoa HH:MM (esim. 08:00 tai 15:45).", ephemeral=True)
+
         await self.bot.config_col.update_one(
             {"guild_id": interaction.guild.id},
-            {"$set": {"kysymys_kanava": kanava.id}},
+            {"$set": {"daily_q_time": aika}},
             upsert=True
         )
-        await interaction.response.send_message(f"✅ Kanava asetettu: {kanava.mention}", ephemeral=True)
+        await interaction.response.send_message(f"✅ Päivän kysymykset lähetetään jatkossa klo **{aika}**.")
 
-    @app_commands.command(name="testaa_kysymys", description="🧪 Lähetä testi-kysymys heti")
+    @app_commands.command(name="aseta_kysymyskanava", description="📍 Aseta kanava päivän kysymyksille")
     @app_commands.checks.has_permissions(administrator=True)
-    async def testaa_kysymys(self, interaction: discord.Interaction):
-        await interaction.response.defer(thinking=True)
-        data = await self.generoi_kysymys()
-        
-        if not data or 'question' not in data:
-            return await interaction.followup.send("❌ Kysymyksen generointi epäonnistui.")
-
-        embed = discord.Embed(
-            title="🕹️ Päivän Pelikysymys",
-            description=f"**{data['question']}**",
-            color=0x3498db
+    async def set_q_ch(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"daily_q_channel": str(kanava.id)}},
+            upsert=True
         )
-        opts = data.get('options', ["Ei vaihtoehtoja"])
-        options_text = "\n".join([f"{i+1}️⃣ {opt}" for i, opt in enumerate(opts)])
-        
-        embed.add_field(name="Vaihtoehdot:", value=options_text, inline=False)
-        embed.set_footer(text="Vastaa reagoimalla vastaavaan numeroon!")
-        
-        msg = await interaction.followup.send(embed=embed)
-        
-        emojis = ["1️⃣", "2️⃣", "3️⃣", "4️⃣"]
-        for i in range(len(opts)):
-            if i < 4:
-                try: await msg.add_reaction(emojis[i])
-                except: continue
-
-    @tasks.loop(hours=24)
-    async def daily_loop(self):
-        await self.bot.wait_until_ready()
-        if self.bot.config_col is None: return
-        
-        data = await self.generoi_kysymys()
-        if not data: return
-        
-        cursor = self.bot.config_col.find({"kysymys_kanava": {"$exists": True}})
-        async for cfg in cursor:
-            ch = self.bot.get_channel(cfg['kysymys_kanava'])
-            if ch:
-                try:
-                    embed = discord.Embed(title="🕹️ Päivän Pelikysymys", description=data['question'], color=0x3498db)
-                    opts = data.get('options', [])
-                    embed.add_field(name="Vaihtoehdot:", value="\n".join([f"{i+1}️⃣ {o}" for i, o in enumerate(opts)]))
-                    msg = await ch.send(embed=embed)
-                    for emoji in ["1️⃣", "2️⃣", "3️⃣", "4️⃣"][:len(opts)]: 
-                        await msg.add_reaction(emoji)
-                except: continue
+        await interaction.response.send_message(f"✅ Päivän kysymykset lähetetään kanavalle {kanava.mention}.")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

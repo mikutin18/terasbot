@@ -30,21 +30,30 @@ class TerasBot(commands.Bot):
             help_command=None
         )
         
-        # 3. Tietokanta-alustus (Vikasietoinen)
-        mongo_uri = os.getenv("MONGO_URI")
-        if not mongo_uri:
-            # Jos .env on tyhjä, kokeillaan paikallista IP-osoitetta (varmempi kuin 'localhost')
+        # 3. Tietokanta-alustus (ERITTÄIN VARMA TAPA)
+        # Kokeillaan Railwayn oletusnimeä, sitten yleistä nimeä
+        mongo_uri = os.getenv("MONGODB_URI") or os.getenv("MONGO_URI")
+        
+        if mongo_uri:
+            # Tarkistetaan onko kyseessä pilviyhteys vai paikallinen
+            if "mongodb+srv://" in mongo_uri:
+                print("🌐 MongoDB: Käytetään pilvitietokantaa (Atlas).")
+            else:
+                print("🏠 MongoDB: Käytetään paikallista/suoraa osoitetta.")
+        else:
+            # Jos kumpaakaan ei löydy, käytetään localhostia
             mongo_uri = "mongodb://127.0.0.1:27017"
-            print("ℹ️ Käytetään oletus-IP:tä 127.0.0.1 tietokannalle.")
+            print("ℹ️ MongoDB: Ympäristömuuttujaa ei löytynyt. Käytetään oletusta 127.0.0.1.")
 
         try:
             self.mongo_client = motor.motor_asyncio.AsyncIOMotorClient(
                 mongo_uri, 
-                serverSelectionTimeoutMS=5000 
+                serverSelectionTimeoutMS=5000,
+                connectTimeoutMS=10000
             )
             self.db = self.mongo_client["terasbot_db"]
             self.config_col = self.db["config"]
-            print("📡 MongoDB: Yhteys alustettu.")
+            print("📡 MongoDB: Yhteysalustus valmis.")
         except Exception as e:
             print(f"❌ MongoDB: Kriittinen virhe alustuksessa: {e}")
 
@@ -88,6 +97,13 @@ class TerasBot(commands.Bot):
         print(f"ID: {self.user.id}")
         print(f"Palvelimet: {len(self.guilds)}")
         print("----------------------------\n")
+        
+        # Testataan tietokantayhteys heti alussa
+        try:
+            await self.mongo_client.admin.command('ping')
+            print("📡 Tietokantayhteys vahvistettu: OK")
+        except Exception as e:
+            print(f"⚠️ VAROITUS: Tietokantayhteys ei vastaa: {e}")
         
         await self.change_presence(
             activity=discord.Activity(

@@ -1,5 +1,4 @@
 discord.py
-yt-dlp
 motor
 python-dotenv
 google-genai
@@ -8,4 +7,4 @@ pytz
 psutil
 Pillow
 PyNaCl
-static-ffmpeg
+yt-dlp

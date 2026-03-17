@@ -3,6 +3,7 @@ from discord.ext import commands, tasks
 import json
 import io
 import datetime
+import asyncio
 
 class Varmuuskopio(commands.Cog):
     def __init__(self, bot):
@@ -15,8 +16,12 @@ class Varmuuskopio(commands.Cog):
     async def get_owner(self):
         """Hakee botin omistajan dynaamisesti."""
         if not hasattr(self.bot, 'owner_id') or self.bot.owner_id is None:
-            app_info = await self.bot.application_info()
-            self.bot.owner_id = app_info.owner.id
+            try:
+                app_info = await self.bot.application_info()
+                self.bot.owner_id = app_info.owner.id
+            except Exception as e:
+                print(f"❌ Omistajan haku epäonnistui: {e}")
+                return None
         return await self.bot.fetch_user(self.bot.owner_id)
 
     @tasks.loop(hours=24)
@@ -24,6 +29,12 @@ class Varmuuskopio(commands.Cog):
         """Luo varmuuskopion kaikista kokoelmista ja lähettää sen omistajalle."""
         await self.bot.wait_until_ready()
         
+        # --- SUOJAVIIVE ---
+        # Jos tämä on botin käynnistyksen jälkeinen ensimmäinen ajo, 
+        # odotetaan minuutti, jotta vältytään spämmi-viesteiltä koodia muokatessa.
+        if self.backup_loop.current_loop == 0:
+            await asyncio.sleep(60)
+
         if not hasattr(self.bot, 'db') or self.bot.db is None:
             print("⚠️ Varmuuskopiointi epäonnistui: Tietokantayhteyttä ei ole.")
             return
@@ -34,14 +45,15 @@ class Varmuuskopio(commands.Cog):
             collections = await self.bot.db.list_collection_names()
             
             for coll_name in collections:
-                # Muutetaan cursor listaksi (limit 1000 dokumenttia per kokoelma)
-                documents = await self.bot.db[coll_name].find({}).to_list(length=1000)
+                # Muutetaan cursor listaksi
+                documents = await self.bot.db[coll_name].find({}).to_list(length=2000)
                 
                 # Muutetaan MongoDB:n tyypit JSON-yhteensopivuutta varten
                 for doc in documents:
                     if "_id" in doc:
                         doc["_id"] = str(doc["_id"])
-                    # Lisätty tuki datetime-tyypeille, jos niitä löytyy
+                    
+                    # Tarkistetaan ja muutetaan kaikki datetime-objektit tekstiksi
                     for key, value in doc.items():
                         if isinstance(value, datetime.datetime):
                             doc[key] = value.isoformat()
@@ -56,10 +68,14 @@ class Varmuuskopio(commands.Cog):
             owner = await self.get_owner()
             if owner:
                 await owner.send(
-                    content=f"📦 **TeräsBot Varmuuskopio** — {datetime.date.today()}\nPilvitietokanta: `terasbot_db`",
-                    file=discord.File(file_buffer, filename=f"backup_{datetime.date.today()}.json")
+                    content=(
+                        f"📦 **TeräsBot Varmuuskopio Automaatio**\n"
+                        f"📅 Päivämäärä: `{datetime.date.today()}`\n"
+                        f"🗄️ Tietokanta: `terasbot_db`"
+                    ),
+                    file=discord.File(file_buffer, filename=f"terasbot_backup_{datetime.date.today()}.json")
                 )
-                print(f"✅ Varmuuskopio lähetetty omistajalle: {owner.name}")
+                print(f"✅ Automaattinen varmuuskopio lähetetty omistajalle: {owner.name}")
 
         except Exception as e:
             print(f"❌ Virhe varmuuskopioinnissa: {e}")
@@ -68,13 +84,20 @@ class Varmuuskopio(commands.Cog):
     async def manual_backup(self, ctx):
         """Kehittäjäkomento varmuuskopion ottamiseen heti."""
         owner = await self.get_owner()
-        if ctx.author.id != owner.id:
+        if not owner or ctx.author.id != owner.id:
             return await ctx.send("⛔ Vain botin omistaja voi ajaa tämän.", delete_after=5)
         
-        await ctx.send("🔄 Luodaan varmuuskopiota pilvestä...")
-        # Kutsutaan loop-funktiota suoraan kerran
-        await self.backup_loop.__wrapped__(self) 
-        await ctx.send("✅ Valmis! Tarkista yksityisviestisi.")
+        await ctx.send("🔄 Luodaan varmuuskopiota pilvitietokannasta... Odota hetki.")
+        
+        # Pakotetaan varmuuskopiointi ajoon välittömästi ilman loopin odotusta
+        # (Käytetään sisäistä logiikkaa mutta ohitetaan loopin aikataulu)
+        try:
+            # Tässä kohdassa ajetaan kopiointi-logiikka uudelleen tai kutsutaan loopin rungon funktiota
+            # Mutta yksinkertaisuuden vuoksi kopioimme logiikan tähän tai kutsumme loopia:
+            await self.backup_loop.__wrapped__(self)
+            await ctx.send("✅ Varmuuskopio lähetetty yksityisviestillä!")
+        except Exception as e:
+            await ctx.send(f"❌ Manuaalinen varmuuskopio epäonnistui: {e}")
 
 async def setup(bot):
     await bot.add_cog(Varmuuskopio(bot))

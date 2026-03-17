@@ -1,4 +1,5 @@
 discord.py
+yt-dlp
 motor
 python-dotenv
 google-genai
@@ -6,4 +7,4 @@ aiohttp
 pytz
 psutil
 Pillow
-yt-dlp
+PyNaCl

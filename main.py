@@ -12,7 +12,6 @@ load_dotenv()
 class TerasBot(commands.Bot):
     def __init__(self):
         # Määritetään oikeudet (Intents)
-        # HUOM: Varmista että 'Server Members Intent' on päällä Discord Developer Portalissa!
         intents = discord.Intents.default()
         intents.message_content = True
         intents.members = True
@@ -24,16 +23,17 @@ class TerasBot(commands.Bot):
             help_command=None
         )
         
-        # Alustetaan tietokanta ja AI myöhempää käyttöä varten
+        # Alustetaan muuttujat
         self.db = None
         self.config_col = None
         self.ai = None
-        self.ai_malli = "models/gemini-2.0-flash" # Voit vaihtaa mallia tästä
+        # Korjattu mallin nimi (Vakaa versio välttää 404/400 virheet)
+        self.ai_malli = "gemini-1.5-flash" 
 
     async def setup_hook(self):
-        """Suoritetaan botin käynnistyessä ennen yhteyden muodostamista."""
+        """Suoritetaan botin käynnistyessä."""
         
-        # 1. Yhdistetään MongoDB-tietokantaan
+        # 1. Yhdistetään MongoDB-tietokantaan (Railway käyttää MONGODB_URI nimeä)
         try:
             mongo_url = os.getenv("MONGODB_URI")
             if mongo_url:
@@ -42,7 +42,7 @@ class TerasBot(commands.Bot):
                 self.config_col = self.db["config"]
                 print("✅ Tietokantayhteys muodostettu (MongoDB)")
             else:
-                print("⚠️ MONGO_URL puuttuu ympäristömuuttujista!")
+                print("⚠️ MONGODB_URI puuttuu ympäristömuuttujista!")
         except Exception as e:
             print(f"❌ Virhe tietokantayhteydessä: {e}")
 
@@ -50,6 +50,7 @@ class TerasBot(commands.Bot):
         try:
             ai_key = os.getenv("GEMINI_API_KEY")
             if ai_key:
+                # Uusi SDK ei vaadi 'models/' etuliitettä tässä kohdassa
                 self.ai = genai.Client(api_key=ai_key)
                 print(f"✅ Gemini AI alustettu (Malli: {self.ai_malli})")
             else:
@@ -57,7 +58,7 @@ class TerasBot(commands.Bot):
         except Exception as e:
             print(f"❌ Virhe AI-alustuksessa: {e}")
 
-        # 3. Ladataan kaikki Cog-tiedostot automaattisesti cogs-kansiosta
+        # 3. Ladataan kaikki Cog-tiedostot automaattisesti
         print("--- Ladataan laajennukset ---")
         if os.path.exists("./cogs"):
             for filename in os.listdir("./cogs"):
@@ -84,12 +85,11 @@ class TerasBot(commands.Bot):
         print(f"ID: {self.user.id}")
         print("-------------------------------")
         
-        # Asetetaan botille tila
         await self.change_presence(
             activity=discord.Game(name="TeräsTupaa | /ohje")
         )
 
-# Botin käynnistysfunktio
+# Botin käynnistys
 async def main():
     bot = TerasBot()
     async with bot:
@@ -103,4 +103,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("Botti sammutettu manuaalisesti.")
+        print("Botti sammutettu.")

@@ -7,7 +7,7 @@ import os
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Käytetään v1-rajapintaa ja flash-mallia
+        # Puhtain mahdollinen v1-osoite
         self.url = "https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent"
 
     @app_commands.command(name="kysy", description="🤖 Kysy tekoälyltä")
@@ -26,7 +26,6 @@ class AIToiminnot(commands.Cog):
                         vastaus = data['candidates'][0]['content']['parts'][0]['text']
                         await interaction.followup.send(vastaus[:2000])
                     else:
-                        # Jos tämäkään ei toimi uudella avaimella, saamme tarkan virheen
                         msg = data.get('error', {}).get('message', 'Tuntematon virhe')
                         await interaction.followup.send(f"❌ API sanoi: {msg} (Koodi: {resp.status})")
         except Exception as e:

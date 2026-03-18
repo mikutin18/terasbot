@@ -14,11 +14,11 @@ class AIToiminnot(commands.Cog):
             return await interaction.followup.send("❌ AI ei ole käytössä juuri nyt.")
 
         try:
-            # Puhdistetaan mallin nimi varmuuden vuoksi
-            malli = self.bot.ai_malli.replace("models/", "")
-            
+            # PAKOTETAAN mallin nimi puhtaaksi tässä
+            malli_nimi = self.bot.ai_malli.split("/")[-1]
+
             res = self.bot.ai.models.generate_content(
-                model=malli,
+                model=malli_nimi,
                 contents=kysymys
             )
             
@@ -31,7 +31,7 @@ class AIToiminnot(commands.Cog):
                 description=vastauksen_teksti, 
                 color=0x3498db
             )
-            embed.set_footer(text=f"Malli: {malli}")
+            embed.set_footer(text=f"Käytetty malli: {malli_nimi}")
             await interaction.followup.send(embed=embed)
             
         except Exception as e:

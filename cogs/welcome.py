@@ -15,7 +15,8 @@ class RoleButton(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction):
         role = interaction.guild.get_role(self.role_id)
-        if not role: return await interaction.response.send_message("❌ Roolia ei löydy.", ephemeral=True)
+        if not role: 
+            return await interaction.response.send_message("❌ Roolia ei löydy palvelimelta.", ephemeral=True)
         
         if role in interaction.user.roles:
             await interaction.user.remove_roles(role)
@@ -36,13 +37,12 @@ class Welcome(commands.Cog):
         channel = self.bot.get_channel(config["tervetuloa_kanava"])
         if not channel: return
 
-        # AI-kutsu (korjattu SDK-muoto)
         tervehdys = f"Tervetuloa {member.mention}!"
         if self.bot.ai:
             try:
                 res = self.bot.ai.models.generate_content(
                     model=self.bot.ai_malli,
-                    contents=f"Keksi lyhyt tervetuloviesti käyttäjälle {member.name} palvelimella {member.guild.name}."
+                    contents=f"Keksi lyhyt ja mukava tervetuloviesti käyttäjälle {member.name} palvelimella {member.guild.name}."
                 )
                 tervehdys = res.text
             except: pass
@@ -50,21 +50,40 @@ class Welcome(commands.Cog):
         roles_data = config.get("tervetuloa_roolit", {})
         view = DynamicRoleView(roles_data) if roles_data else None
         
-        embed = discord.Embed(title="Uusi jäsen!", description=tervehdys, color=0x2ecc71)
+        embed = discord.Embed(title="Uusi jäsen saapui!", description=tervehdys, color=0x2ecc71)
         embed.set_thumbnail(url=member.display_avatar.url)
         await channel.send(content=member.mention, embed=embed, view=view)
 
-    @app_commands.command(name="aseta_tervetuloa_kanava", description="Aseta kanava")
+    @app_commands.command(name="aseta_tervetuloa_kanava", description="Aseta kanava, jonne tervetuloviestit lähetetään")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_channel(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {"tervetuloa_kanava": kanava.id}}, upsert=True)
-        await interaction.response.send_message(f"✅ Kanava asetettu: {kanava.mention}", ephemeral=True)
+        await interaction.response.send_message(f"✅ Tervetulokanava asetettu: {kanava.mention}", ephemeral=True)
 
-    @app_commands.command(name="lisaa_tervetuloa_rooli", description="Lisää roolinappi")
+    @app_commands.command(name="lisaa_tervetuloa_rooli", description="Lisää uusi roolinappi tervetuloviestiin")
     @app_commands.checks.has_permissions(administrator=True)
     async def add_role(self, interaction: discord.Interaction, rooli: discord.Role):
-        await self.bot.config_col.update_one({"guild_id": interaction.guild.id}, {"$set": {f"tervetuloa_roolit.{rooli.name}": rooli.id}}, upsert=True)
-        await interaction.response.send_message(f"✅ Nappi lisätty: {rooli.name}", ephemeral=True)
+        # Tallentaa roolin nimen ja ID:n tietokantaan
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id}, 
+            {"$set": {f"tervetuloa_roolit.{rooli.name}": rooli.id}}, 
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Rooli **{rooli.name}** lisätty tervetulonappeihin.", ephemeral=True)
+
+    @app_commands.command(name="poista_tervetuloa_rooli", description="Poista roolinappi tervetuloviestistä")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def remove_role(self, interaction: discord.Interaction, roolin_nimi: str):
+        # Poistaa kentän tietokannasta nimen perusteella
+        result = await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id}, 
+            {"$unset": {f"tervetuloa_roolit.{roolin_nimi}": ""}}
+        )
+        
+        if result.modified_count > 0:
+            await interaction.response.send_message(f"✅ Nappi **{roolin_nimi}** poistettu.", ephemeral=True)
+        else:
+            await interaction.response.send_message(f"❌ Nappia nimellä **{roolin_nimi}** ei löytynyt tietokannasta.", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Welcome(bot))

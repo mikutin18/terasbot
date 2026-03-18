@@ -1,59 +1,106 @@
 import discord
 from discord.ext import commands
-import motor.motor_asyncio
 import os
 import asyncio
-import datetime
+from motor.motor_asyncio import AsyncIOMotorClient
+from google import genai
 from dotenv import load_dotenv
 
+# Ladataan ympäristömuuttujat (.env tiedostosta tai Railwaysta)
 load_dotenv()
-
-try:
-    from google import genai
-    HAS_GENAI = True
-except ImportError:
-    HAS_GENAI = False
 
 class TerasBot(commands.Bot):
     def __init__(self):
+        # Määritetään oikeudet (Intents)
+        # HUOM: Varmista että 'Server Members Intent' on päällä Discord Developer Portalissa!
         intents = discord.Intents.default()
         intents.message_content = True
-        intents.members = True 
-        
-        super().__init__(command_prefix="!", intents=intents, help_command=None)
-        
-        self.start_time = datetime.datetime.now(datetime.timezone.utc)
-        self.ai_malli = "Gemini 2.0 Flash"
-        
-        # Tietokanta-alustus
-        mongo_uri = os.getenv("MONGODB_URI") or os.getenv("MONGO_URI") or "mongodb://127.0.0.1:27017"
-        self.mongo_client = motor.motor_asyncio.AsyncIOMotorClient(mongo_uri, serverSelectionTimeoutMS=5000)
-        self.db = self.mongo_client["terasbot_db"]
-        self.config_col = self.db["config"]
+        intents.members = True
+        intents.presences = True
 
-        # AI-alustus
+        super().__init__(
+            command_prefix="!",
+            intents=intents,
+            help_command=None
+        )
+        
+        # Alustetaan tietokanta ja AI myöhempää käyttöä varten
+        self.db = None
+        self.config_col = None
         self.ai = None
-        api_key = os.getenv("GEMINI_API_KEY")
-        if api_key and HAS_GENAI:
-            self.ai = genai.Client(api_key=api_key)
+        self.ai_malli = "gemini-2.0-flash" # Voit vaihtaa mallia tästä
 
     async def setup_hook(self):
-        for filename in os.listdir('./cogs'):
-            if filename.endswith('.py'):
-                await self.load_extension(f'cogs.{filename[:-3]}')
-        await self.tree.sync()
+        """Suoritetaan botin käynnistyessä ennen yhteyden muodostamista."""
+        
+        # 1. Yhdistetään MongoDB-tietokantaan
+        try:
+            mongo_url = os.getenv("MONGO_URL")
+            if mongo_url:
+                self.mongo_client = AsyncIOMotorClient(mongo_url)
+                self.db = self.mongo_client["terasbot_db"]
+                self.config_col = self.db["config"]
+                print("✅ Tietokantayhteys muodostettu (MongoDB)")
+            else:
+                print("⚠️ MONGO_URL puuttuu ympäristömuuttujista!")
+        except Exception as e:
+            print(f"❌ Virhe tietokantayhteydessä: {e}")
+
+        # 2. Alustetaan Gemini AI
+        try:
+            ai_key = os.getenv("GEMINI_API_KEY")
+            if ai_key:
+                self.ai = genai.Client(api_key=ai_key)
+                print(f"✅ Gemini AI alustettu (Malli: {self.ai_malli})")
+            else:
+                print("⚠️ GEMINI_API_KEY puuttuu!")
+        except Exception as e:
+            print(f"❌ Virhe AI-alustuksessa: {e}")
+
+        # 3. Ladataan kaikki Cog-tiedostot automaattisesti cogs-kansiosta
+        print("--- Ladataan laajennukset ---")
+        if os.path.exists("./cogs"):
+            for filename in os.listdir("./cogs"):
+                if filename.endswith(".py"):
+                    try:
+                        await self.load_extension(f"cogs.{filename[:-3]}")
+                        print(f"  - Ladattu: {filename}")
+                    except Exception as e:
+                        print(f"  - ❌ Virhe tiedostossa {filename}: {e}")
+        else:
+            print("⚠️ 'cogs' kansiota ei löytynyt!")
+
+        # 4. Synkronoidaan slash-komennot
+        print("--- Synkronoidaan komennot ---")
+        try:
+            synced = await self.tree.sync()
+            print(f"🌐 {len(synced)} Slash-komentoa synkronoitu Discordiin.")
+        except Exception as e:
+            print(f"❌ Virhe synkronoinnissa: {e}")
 
     async def on_ready(self):
+        print("-------------------------------")
         print(f"--- {self.user} ON LINJOILLA ---")
-        if not hasattr(self, 'owner_id') or self.owner_id is None:
-            app_info = await self.application_info()
-            self.owner_id = app_info.owner.id
-        await self.change_presence(activity=discord.Activity(type=discord.ActivityType.watching, name="Render Pro | /ohje"))
+        print(f"ID: {self.user.id}")
+        print("-------------------------------")
+        
+        # Asetetaan botille tila
+        await self.change_presence(
+            activity=discord.Game(name="TeräsTupaa | /ohje")
+        )
 
+# Botin käynnistysfunktio
 async def main():
     bot = TerasBot()
     async with bot:
-        await bot.start(os.getenv("DISCORD_TOKEN"))
+        token = os.getenv("DISCORD_TOKEN")
+        if token:
+            await bot.start(token)
+        else:
+            print("❌ DISCORD_TOKEN puuttuu!")
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("Botti sammutettu manuaalisesti.")

@@ -3,8 +3,8 @@ from discord.ext import commands
 import os
 import asyncio
 import datetime
+import google.generativeai as genai # Vakaa kirjasto
 from motor.motor_asyncio import AsyncIOMotorClient
-import google.generativeai as palmu # Vaihdettu kirjasto
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -18,41 +18,38 @@ class TerasBot(commands.Bot):
         
         self.db = None
         self.config_col = None
-        self.ai_malli = "gemini-1.5-flash" 
+        self.ai = None
         self.start_time = datetime.datetime.now(datetime.timezone.utc)
 
     async def setup_hook(self):
         # 1. MongoDB
         try:
-            mongo_url = os.getenv("MONGODB_URI")
-            if mongo_url:
-                self.mongo_client = AsyncIOMotorClient(mongo_url)
-                self.db = self.mongo_client["terasbot_db"]
-                self.config_col = self.db["config"]
-                print("✅ MongoDB OK")
+            self.mongo_client = AsyncIOMotorClient(os.getenv("MONGODB_URI"))
+            self.db = self.mongo_client["terasbot_db"]
+            self.config_col = self.db["config"]
+            print("✅ MongoDB OK")
         except Exception as e:
             print(f"❌ DB Virhe: {e}")
 
-        # 2. Gemini AI (Vakaa versio)
+        # 2. Gemini AI Alustus (Vakaa versio)
         try:
-            ai_key = os.getenv("GEMINI_API_KEY")
-            if ai_key:
-                palmu.configure(api_key=ai_key)
-                # Tallennetaan malli-olio suoraan
-                self.ai = palmu.GenerativeModel(self.ai_malli)
-                print(f"✅ Gemini AI valmis (Vakaa: {self.ai_malli})")
+            api_key = os.getenv("GEMINI_API_KEY")
+            if api_key:
+                genai.configure(api_key=api_key)
+                # Alustetaan malli kerralla
+                self.ai = genai.GenerativeModel('gemini-1.5-flash')
+                print("✅ Gemini AI OK (Vakaa versio)")
         except Exception as e:
-            print(f"❌ AI Virhe: {e}")
+            print(f"❌ AI Alustusvirhe: {e}")
 
-        # 3. Cogit
+        # 3. Cogien lataus
         for filename in os.listdir("./cogs"):
             if filename.endswith(".py"):
                 try:
                     await self.load_extension(f"cogs.{filename[:-3]}")
                 except Exception as e:
-                    print(f"❌ Virhe {filename}: {e}")
+                    print(f"❌ Cog Virhe {filename}: {e}")
 
-        # 4. Synkro
         await self.tree.sync()
 
 async def main():

@@ -30,7 +30,7 @@ class TervetuloaTesti(commands.Cog):
         
         if self.bot.ai:
             try:
-                # PAKOTETAAN mallin nimi puhtaaksi tässä
+                # PAKOTETAAN mallin nimi puhtaaksi (nappaa vain viimeisen osan jos on polku)
                 malli_nimi = self.bot.ai_malli.split("/")[-1] 
                 
                 prompt = f"Keksi lyhyt ja energinen tervetuloviesti käyttäjälle {kayttaja.name}."
@@ -41,7 +41,6 @@ class TervetuloaTesti(commands.Cog):
                 tervehdys = res.text
             except Exception as e:
                 print(f"Testi AI-virhe: {e}")
-                # Jos AI epäonnistuu, käytetään oletustekstiä
 
         roles_data = config.get("tervetuloa_roolit", {})
         view = DynamicRoleView(roles_data) if roles_data else None

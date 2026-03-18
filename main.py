@@ -28,7 +28,7 @@ class TerasBot(commands.Bot):
         self.db = None
         self.config_col = None
         self.ai = None
-        self.ai_malli = "gemini-2.0-flash" # Voit vaihtaa mallia tästä
+        self.ai_malli = "models/gemini-2.0-flash" # Voit vaihtaa mallia tästä
 
     async def setup_hook(self):
         """Suoritetaan botin käynnistyessä ennen yhteyden muodostamista."""

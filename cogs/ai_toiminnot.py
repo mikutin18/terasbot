@@ -14,9 +14,11 @@ class AIToiminnot(commands.Cog):
             return await interaction.followup.send("❌ AI ei ole käytössä juuri nyt.")
 
         try:
-            # KORJATTU KOHTA: model=self.bot.ai_malli
+            # Puhdistetaan mallin nimi varmuuden vuoksi
+            malli = self.bot.ai_malli.replace("models/", "")
+            
             res = self.bot.ai.models.generate_content(
-                model=self.bot.ai_malli,
+                model=malli,
                 contents=kysymys
             )
             
@@ -24,8 +26,12 @@ class AIToiminnot(commands.Cog):
             if len(vastauksen_teksti) > 2000:
                 vastauksen_teksti = vastauksen_teksti[:1990] + "..."
 
-            embed = discord.Embed(title="🤖 TeräsBot AI vastaa", description=vastauksen_teksti, color=0x3498db)
-            embed.set_footer(text=f"Malli: {self.bot.ai_malli}")
+            embed = discord.Embed(
+                title="🤖 TeräsBot AI vastaa", 
+                description=vastauksen_teksti, 
+                color=0x3498db
+            )
+            embed.set_footer(text=f"Malli: {malli}")
             await interaction.followup.send(embed=embed)
             
         except Exception as e:

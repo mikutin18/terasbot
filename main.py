@@ -35,7 +35,7 @@ class TerasBot(commands.Bot):
         
         # 1. Yhdistetään MongoDB-tietokantaan
         try:
-            mongo_url = os.getenv("MONGO_URL")
+            mongo_url = os.getenv("MONGODB_URI")
             if mongo_url:
                 self.mongo_client = AsyncIOMotorClient(mongo_url)
                 self.db = self.mongo_client["terasbot_db"]

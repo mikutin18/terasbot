@@ -22,15 +22,21 @@ class TervetuloaTesti(commands.Cog):
             return await interaction.followup.send("❌ Tervetulokanavaa ei ole asetettu!")
 
         kanava = self.bot.get_channel(config["tervetuloa_kanava"])
+        if not kanava:
+            return await interaction.followup.send("❌ Kanavaa ei löytynyt.")
+
         kayttaja = interaction.user
         tervehdys = f"Tervehdys {kayttaja.mention}! Tervetuloa testin merkeissä."
         
-        # KORJATTU KOHTA: model=self.bot.ai_malli
+        # KORJATTU KOHTA
         if self.bot.ai:
             try:
+                # Varmistetaan että mallin nimi on puhdas (esim. "gemini-1.5-flash")
+                malli = self.bot.ai_malli.replace("models/", "")
                 prompt = f"Keksi lyhyt ja energinen tervetuloviesti käyttäjälle {kayttaja.name}."
+                
                 res = self.bot.ai.models.generate_content(
-                    model=self.bot.ai_malli, 
+                    model=malli, 
                     contents=prompt
                 )
                 tervehdys = res.text

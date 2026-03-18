@@ -1,7 +1,7 @@
 discord.py
 motor
 python-dotenv
-google-genai
+google-generativeai
 aiohttp
 pytz
 psutil

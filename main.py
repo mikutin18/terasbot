@@ -3,7 +3,7 @@ from discord.ext import commands
 import os
 import asyncio
 import datetime
-import google.generativeai as genai # Vakaa kirjasto
+import google.generativeai as genai
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 
@@ -24,7 +24,8 @@ class TerasBot(commands.Bot):
     async def setup_hook(self):
         # 1. MongoDB
         try:
-            self.mongo_client = AsyncIOMotorClient(os.getenv("MONGODB_URI"))
+            mongo_uri = os.getenv("MONGODB_URI")
+            self.mongo_client = AsyncIOMotorClient(mongo_uri)
             self.db = self.mongo_client["terasbot_db"]
             self.config_col = self.db["config"]
             print("✅ MongoDB OK")
@@ -36,8 +37,9 @@ class TerasBot(commands.Bot):
             api_key = os.getenv("GEMINI_API_KEY")
             if api_key:
                 genai.configure(api_key=api_key)
-                # Alustetaan malli kerralla
-                self.ai = genai.GenerativeModel('gemini-1.5-flash')
+                # Pakotetaan malli ilman 'models/' polkua
+                # 'gemini-1.5-flash' on vakain nimi tälle kirjastolle
+                self.ai = genai.GenerativeModel(model_name='gemini-1.5-flash')
                 print("✅ Gemini AI OK (Vakaa versio)")
         except Exception as e:
             print(f"❌ AI Alustusvirhe: {e}")
@@ -55,7 +57,8 @@ class TerasBot(commands.Bot):
 async def main():
     bot = TerasBot()
     async with bot:
-        await bot.start(os.getenv("DISCORD_TOKEN"))
+        token = os.getenv("DISCORD_TOKEN")
+        await bot.start(token)
 
 if __name__ == "__main__":
     asyncio.run(main())

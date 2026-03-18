@@ -6,6 +6,7 @@ import datetime
 class Info(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        # Omistajan ID (varmista että tämä on oikein)
         self.owner_id = 398595888953557002
 
     @app_commands.command(name="status", description="📊 Tarkista järjestelmien tila")
@@ -17,7 +18,7 @@ class Info(commands.Cog):
         
         # 2. AI-tilan tarkistus
         if hasattr(self.bot, 'ai') and self.bot.ai is not None:
-            malli_nimi = getattr(self.bot, 'ai_malli', 'Gemini 2.0 Flash')
+            malli_nimi = getattr(self.bot, 'ai_malli', 'gemini-1.5-flash')
             ai_status = f"✅ Valmiina ({malli_nimi})"
         else:
             ai_status = "⚠️ Ei alustettu"
@@ -27,7 +28,7 @@ class Info(commands.Cog):
         ping = round(self.bot.latency * 1000)
         
         # 4. Uptime-laskenta
-        uptime = "Ei tiedossa"
+        uptime = "Ei tiedossa (lisää start_time main.py:hyn)"
         if hasattr(self.bot, 'start_time'):
             delta = datetime.datetime.now(datetime.timezone.utc) - self.bot.start_time
             hours, remainder = divmod(int(delta.total_seconds()), 3600)
@@ -42,7 +43,7 @@ class Info(commands.Cog):
         
         embed.add_field(name="Viive", value=f"📡 {ping}ms", inline=True)
         embed.add_field(name="Uptime", value=f"⏱️ {uptime}", inline=True)
-        embed.add_field(name="Ympäristö", value="🚀 Railway Pro", inline=True)
+        embed.add_field(name="Ympäristö", value="🚀 Railway", inline=True)
         
         embed.add_field(name="MongoDB", value=db_status, inline=False)
         embed.add_field(name="Gemini AI", value=ai_status, inline=False)
@@ -57,7 +58,7 @@ class Info(commands.Cog):
     async def help_command(self, interaction: discord.Interaction):
         await interaction.response.defer()
         
-        malli = getattr(self.bot, 'ai_malli', 'Gemini 2.0 Flash')
+        malli = getattr(self.bot, 'ai_malli', 'gemini-1.5-flash')
         
         embed = discord.Embed(
             title="TeräsBot — Ohjekirja", 
@@ -72,8 +73,8 @@ class Info(commands.Cog):
         )
         
         embed.add_field(
-            name="📺 Twitch-automaatio", 
-            value="`/twitch_lisaa`, `/twitch_poista`, `/twitch_lista`, `/twitch_aseta_kanava` ", 
+            name="👋 Tervetuloa-hallinta", 
+            value="`/aseta_tervetuloa_kanava`, `/lisaa_tervetuloa_rooli`, `/poista_tervetuloa_rooli`, `/testaa_tervetuloa` ", 
             inline=False
         )
         
@@ -83,10 +84,9 @@ class Info(commands.Cog):
             inline=False
         )
 
-        # UUSI KATEGORIA
         embed.add_field(
-            name="🌦️ Sää", 
-            value="`/sää [paikkakunta]` — Reaaliaikaiset tiedot ja AI-pukeutumisneuvot.", 
+            name="🌦️ Sää & Viihde", 
+            value="`/saa`, `/noppa`, `/synttarit`, `/paivankysymys` ", 
             inline=False
         )
         
@@ -96,18 +96,12 @@ class Info(commands.Cog):
             inline=False
         )
         
-        embed.add_field(
-            name="🎲 Viihde & Yhteisö", 
-            value="`/noppa`, `/synttarit`, `/tikettipaneeli`, `/raportoi` ", 
-            inline=False
-        )
-        
         embed.set_footer(text="TeräsBot 2026 • Versio 2.9.2 (Stable)")
         embed.set_thumbnail(url=self.bot.user.display_avatar.url)
 
         await interaction.followup.send(embed=embed)
 
-        # Kehittäjänäkymä
+        # Kehittäjänäkymä (Vain omistajalle)
         if interaction.user.id == self.owner_id:
             dev_embed = discord.Embed(
                 title="🛠️ KEHITTÄJÄPANEELI", 
@@ -116,7 +110,7 @@ class Info(commands.Cog):
             )
             dev_embed.add_field(
                 name="Admin-työkalut", 
-                value="`/status`, `/db_check`, `/servulista` ", 
+                value="`/status`, `/synkkaa`, `/restart`, `/testaa_tietokanta` ", 
                 inline=False
             )
             await interaction.followup.send(embed=dev_embed, ephemeral=True)

@@ -65,5 +65,36 @@ class Welcome(commands.Cog):
         
         await channel.send(content=member.mention, embed=embed, view=view)
 
+    # --- HALLINTAKOMENNOT ---
+
+    @app_commands.command(name="aseta_tervetuloa_kanava", description="Valitse kanava tervetuloviesteille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_channel(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"tervetuloa_kanava": kanava.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Tervetuloviestit lähetetään jatkossa kanavalle {kanava.mention}", ephemeral=True)
+
+    @app_commands.command(name="lisaa_tervetuloa_rooli", description="Lisää roolinappi tervetuloviestiin")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def add_role(self, interaction: discord.Interaction, rooli: discord.Role):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {f"tervetuloa_roolit.{rooli.name}": rooli.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Rooli **{rooli.name}** lisätty tervetulonappeihin.", ephemeral=True)
+
+    @app_commands.command(name="poista_tervetuloa_rooli", description="Poista roolinappi")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def remove_role(self, interaction: discord.Interaction, roolin_nimi: str):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$unset": {f"tervetuloa_roolit.{roolin_nimi}": ""}}
+        )
+        await interaction.response.send_message(f"🗑️ Rooli **{roolin_nimi}** poistettu napeista.", ephemeral=True)
+
 async def setup(bot):
     await bot.add_cog(Welcome(bot))

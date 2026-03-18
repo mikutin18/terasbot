@@ -1,45 +1,38 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
-import asyncio
 
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @app_commands.command(name="kysy", description="🤖 Kysy tekoälyltä mitä tahansa")
+    @app_commands.command(name="kysy", description="🤖 Kysy tekoälyltä")
     async def kysy(self, interaction: discord.Interaction, kysymys: str):
         await interaction.response.defer()
         
+        # Varmistetaan, että malli on alustettu main.py:ssä (self.bot.ai = genai.GenerativeModel(...))
         if not hasattr(self.bot, 'ai') or self.bot.ai is None:
-            return await interaction.followup.send("❌ AI ei ole alustettu oikein. Tarkista lokit.")
+            return await interaction.followup.send("❌ AI-moottoria ei ole alustettu. Tarkista botin käynnistysloki.")
 
         try:
-            # Suoritetaan AI-haku omassa säikeessään, jotta botti ei hyydy
-            loop = asyncio.get_event_loop()
-            response = await loop.run_in_executor(
-                None, 
-                lambda: self.bot.ai.generate_content(kysymys)
-            )
+            # Käytetään asynkronista metodia, joka kuuluu google-generativeai -kirjastoon
+            response = await self.bot.ai.generate_content_async(kysymys)
             
-            vastauksen_teksti = response.text
-            
-            # Discord-viestin maksimipituus on 2000 merkkiä
-            if len(vastauksen_teksti) > 1950:
-                vastauksen_teksti = vastauksen_teksti[:1950] + "..."
+            vastaus = response.text
+            if len(vastaus) > 2000:
+                vastaus = vastaus[:1990] + "..."
 
             embed = discord.Embed(
-                title="🤖 TeräsBot AI vastaa", 
-                description=vastauksen_teksti, 
+                title="🤖 TeräsBot AI", 
+                description=vastaus, 
                 color=0x3498db
             )
-            embed.set_footer(text=f"Kysyjä: {interaction.user.name} | Malli: Gemini 1.5 Flash")
-            
+            embed.set_footer(text=f"Malli: Gemini 1.5 Flash | Käyttäjä: {interaction.user.name}")
             await interaction.followup.send(embed=embed)
             
         except Exception as e:
             print(f"❌ AI Virhe: {e}")
-            await interaction.followup.send(f"❌ Virhe tekoälyvastauksessa: {e}")
+            await interaction.followup.send(f"❌ Virhe: {e}")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

@@ -28,20 +28,20 @@ class TervetuloaTesti(commands.Cog):
         kayttaja = interaction.user
         tervehdys = f"Tervehdys {kayttaja.mention}! Tervetuloa testin merkeissä."
         
-        # KORJATTU KOHTA
         if self.bot.ai:
             try:
-                # Varmistetaan että mallin nimi on puhdas (esim. "gemini-1.5-flash")
-                malli = self.bot.ai_malli.replace("models/", "")
-                prompt = f"Keksi lyhyt ja energinen tervetuloviesti käyttäjälle {kayttaja.name}."
+                # PAKOTETAAN mallin nimi puhtaaksi tässä
+                malli_nimi = self.bot.ai_malli.split("/")[-1] 
                 
+                prompt = f"Keksi lyhyt ja energinen tervetuloviesti käyttäjälle {kayttaja.name}."
                 res = self.bot.ai.models.generate_content(
-                    model=malli, 
+                    model=malli_nimi, 
                     contents=prompt
                 )
                 tervehdys = res.text
             except Exception as e:
                 print(f"Testi AI-virhe: {e}")
+                # Jos AI epäonnistuu, käytetään oletustekstiä
 
         roles_data = config.get("tervetuloa_roolit", {})
         view = DynamicRoleView(roles_data) if roles_data else None

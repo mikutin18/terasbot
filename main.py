@@ -2,7 +2,6 @@ import discord
 from discord.ext import commands
 import os
 import asyncio
-import google.generativeai as genai
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 
@@ -14,28 +13,24 @@ class TerasBot(commands.Bot):
         intents.message_content = True
         intents.members = True
         super().__init__(command_prefix="!", intents=intents, help_command=None)
-        self.ai = None
+        
+        self.db = None
+        self.config_col = None
+        self.ai_key = os.getenv("GEMINI_API_KEY") # Tallennetaan vain avain
 
     async def setup_hook(self):
-        # MongoDB alustus
+        # MongoDB
         self.mongo_client = AsyncIOMotorClient(os.getenv("MONGODB_URI"))
         self.db = self.mongo_client["terasbot_db"]
         self.config_col = self.db["config"]
-
-        # Gemini AI alustus - PAKOTETAAN PUHDAS NIMI
-        api_key = os.getenv("GEMINI_API_KEY")
-        if api_key:
-            genai.configure(api_key=api_key)
-            # Käytetään pelkkää nimeä, ei polkuja
-            self.ai = genai.GenerativeModel('gemini-1.5-flash')
-            print("✅ Gemini AI alustettu vakaalla kirjastolla")
-
+        
         # Ladataan cogit
         for filename in os.listdir("./cogs"):
             if filename.endswith(".py"):
                 await self.load_extension(f"cogs.{filename[:-3]}")
         
         await self.tree.sync()
+        print("✅ Botti valmis ja rajapinta ohitettu suoralla kutsulla!")
 
 async def main():
     bot = TerasBot()

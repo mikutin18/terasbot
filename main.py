@@ -2,6 +2,7 @@ import discord
 from discord.ext import commands
 import os
 import asyncio
+import datetime # Lisätty ajan seurantaa varten
 from motor.motor_asyncio import AsyncIOMotorClient
 from google import genai
 from dotenv import load_dotenv
@@ -23,12 +24,14 @@ class TerasBot(commands.Bot):
             help_command=None
         )
         
-        # Alustetaan muuttujat tyhjiksi
+        # Alustetaan muuttujat
         self.db = None
         self.config_col = None
         self.ai = None
-        # TÄRKEÄ: Pelkkä mallin nimi ilman "models/" polkua
         self.ai_malli = "gemini-1.5-flash" 
+        
+        # TÄMÄ KORJAA UPTIMEN: Tallennetaan käynnistyshetki heti
+        self.start_time = datetime.datetime.now(datetime.timezone.utc)
 
     async def setup_hook(self):
         """Suoritetaan botin käynnistyessä - Alustukset ja lataukset."""
@@ -50,7 +53,6 @@ class TerasBot(commands.Bot):
         try:
             ai_key = os.getenv("GEMINI_API_KEY")
             if ai_key:
-                # Uusi genai-kirjasto (Client)
                 self.ai = genai.Client(api_key=ai_key)
                 print(f"✅ Gemini AI alustettu (Malli: {self.ai_malli})")
             else:
@@ -63,7 +65,6 @@ class TerasBot(commands.Bot):
         if os.path.exists("./cogs"):
             for filename in os.listdir("./cogs"):
                 if filename.endswith(".py"):
-                    # NYT LADATAAN KAIKKI, myös testi_tervetuloa.py
                     try:
                         await self.load_extension(f"cogs.{filename[:-3]}")
                         print(f"  - Ladattu: {filename}")
@@ -87,7 +88,6 @@ class TerasBot(commands.Bot):
         print(f"ID: {self.user.id}")
         print("-------------------------------")
         
-        # Asetetaan botin tila
         await self.change_presence(
             activity=discord.Game(name="TeräsTupaa | /ohje")
         )

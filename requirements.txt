@@ -8,3 +8,5 @@ psutil
 Pillow
 PyNaCl
 yt-dlp
+# Lisätään certifi varmistamaan SSL-yhteydet (tärkeä AI-kutsun kannalta)
+certifi

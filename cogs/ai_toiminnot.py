@@ -14,7 +14,7 @@ class AIToiminnot(commands.Cog):
             return await interaction.followup.send("❌ AI ei ole käytössä juuri nyt.")
 
         try:
-            # PAKOTETAAN mallin nimi puhtaaksi tässä
+            # PAKOTETAAN mallin nimi puhtaaksi tässäkin
             malli_nimi = self.bot.ai_malli.split("/")[-1]
 
             res = self.bot.ai.models.generate_content(

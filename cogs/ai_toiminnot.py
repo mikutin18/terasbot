@@ -13,48 +13,41 @@ class AIToiminnot(commands.Cog):
         await interaction.response.defer()
         
         api_key = os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            return await interaction.followup.send("❌ API-avain puuttuu!")
+        
+        # Testataan nämä kolme eri variaatiota
+        malleja = [
+            "gemini-1.5-flash",
+            "gemini-1.5-pro",
+            "gemini-pro"
+        ]
 
-        # Kokeillaan täysin puhdasta v1-polkua ilman ylimääräisiä etuliitteitä
-        # Huom: gemini-1.5-flash ilman -latest päätettä on usein varmempi v1-rajapinnassa
-        api_url = "https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent"
+        async with aiohttp.ClientSession() as session:
+            for malli in malleja:
+                # Huom: URL:ssä on nyt /v1/models/{malli}
+                api_url = f"https://generativelanguage.googleapis.com/v1/models/{malli}:generateContent?key={api_key}"
+                
+                payload = {
+                    "contents": [{"parts": [{"text": kysymys}]}]
+                }
 
-        payload = {
-            "contents": [{
-                "parts": [{"text": kysymys}]
-            }]
-        }
-
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(f"{api_url}?key={api_key}", json=payload) as resp:
-                    data = await resp.json()
-                    
-                    if resp.status == 200:
-                        vastaus = data['candidates'][0]['content']['parts'][0]['text']
-                        embed = discord.Embed(
-                            title="🤖 TeräsBot AI",
-                            description=vastaus[:1950],
-                            color=0x3498db
-                        )
-                        await interaction.followup.send(embed=embed)
-                    else:
-                        # Jos tämäkään ei toimi, kokeillaan "gemini-pro" -mallia heti perään samassa funktiossa
-                        error_msg = data.get('error', {}).get('message', 'Tuntematon virhe')
+                try:
+                    async with session.post(api_url, json=payload) as resp:
+                        data = await resp.json()
                         
-                        # Automaattinen vaihto Gemini Prohon jos 404
-                        pro_url = "https://generativelanguage.googleapis.com/v1/models/gemini-pro:generateContent"
-                        async with session.post(f"{pro_url}?key={api_key}", json=payload) as pro_resp:
-                            pro_data = await pro_resp.json()
-                            if pro_resp.status == 200:
-                                vastaus = pro_data['candidates'][0]['content']['parts'][0]['text']
-                                return await interaction.followup.send(f"🤖 **(Gemini Pro):** {vastaus[:1900]}")
-                            else:
-                                await interaction.followup.send(f"❌ API-virhe: {error_msg} (Koodi: {resp.status})")
+                        if resp.status == 200:
+                            vastaus = data['candidates'][0]['content']['parts'][0]['text']
+                            embed = discord.Embed(
+                                title=f"🤖 TeräsBot ({malli})",
+                                description=vastaus[:1950],
+                                color=0x3498db
+                            )
+                            return await interaction.followup.send(embed=embed)
+                        else:
+                            print(f"Testi epäonnistui mallilla {malli}: {resp.status}")
+                except Exception as e:
+                    print(f"Virhe kokeilussa {malli}: {e}")
 
-        except Exception as e:
-            await interaction.followup.send(f"❌ Virhe: {e}")
+        await interaction.followup.send("❌ Yksikään malli (Flash, Pro, Gemini-Pro) ei vastannut. Tämä viittaa siihen, että API-avaimesi on rajoitettu tai Google-projektissasi on vikaa.")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

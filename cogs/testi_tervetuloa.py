@@ -2,11 +2,10 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-# TÄMÄ ON TÄRKEÄ KORJAUS: viitataan welcome-tiedostoon
+# Tuodaan DynamicRoleView, jotta napit toimivat myös testissä
 try:
     from cogs.welcome import DynamicRoleView
 except ImportError:
-    # Varmistus jos tiedostonimi onkin eri
     from welcome import DynamicRoleView
 
 class TervetuloaTesti(commands.Cog):
@@ -16,7 +15,6 @@ class TervetuloaTesti(commands.Cog):
     @app_commands.command(name="testaa_tervetuloa", description="👋 Simuloi uuden jäsenen liittymistä")
     @app_commands.checks.has_permissions(administrator=True)
     async def testaa(self, interaction: discord.Interaction):
-        # Ephemeral=True tarkoittaa että vain sinä näet tämän viestin aluksi
         await interaction.response.defer(ephemeral=True)
         
         # Haetaan asetukset tietokannasta
@@ -29,20 +27,24 @@ class TervetuloaTesti(commands.Cog):
 
         kanava = self.bot.get_channel(config["tervetuloa_kanava"])
         if not kanava:
-            return await interaction.followup.send("❌ Asetettua kanavaa ei löytynyt tästä serveristä.")
+            return await interaction.followup.send("❌ Asetettua kanavaa ei löytynyt.")
 
-        # Käytetään interaction.useria simuloimaan uutta jäsentä
         kayttaja = interaction.user
         tervehdys = f"Tervehdys {kayttaja.mention}! Tervetuloa testin merkeissä."
         
-        if hasattr(self.bot, 'ai') and self.bot.ai:
+        # Korjattu AI-kutsu (sama kuin main.py:ssä)
+        if self.bot.ai:
             try:
                 prompt = f"Keksi lyhyt ja energinen tervetuloviesti käyttäjälle {kayttaja.name}. Kerro että roolit voi valita alta."
-                res = self.bot.ai.models.generate_content(model=self.bot.ai_malli, contents=prompt)
+                res = self.bot.ai.models.generate_content(
+                    model=self.bot.ai_malli, 
+                    contents=prompt
+                )
                 tervehdys = res.text
             except Exception as e:
                 print(f"Testi AI-virhe: {e}")
 
+        # Haetaan roolit ja luodaan napit
         roles_data = config.get("tervetuloa_roolit", {})
         view = DynamicRoleView(roles_data) if roles_data else None
 
@@ -52,9 +54,8 @@ class TervetuloaTesti(commands.Cog):
             color=0x2ecc71
         )
         embed.set_thumbnail(url=kayttaja.display_avatar.url)
-        embed.set_footer(text="Tämä on automaattinen testi.")
+        embed.set_footer(text=f"Testaaja: {kayttaja.name}")
         
-        # Lähetetään varsinainen tervetuloviesti määritetylle kanavalle
         await kanava.send(content=kayttaja.mention, embed=embed, view=view)
         await interaction.followup.send(f"✅ Testiviesti lähetetty kanavalle {kanava.mention}!")
 

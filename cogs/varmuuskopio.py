@@ -3,8 +3,11 @@ from discord import app_commands
 from discord.ext import commands
 import asyncio
 import io
+import os
+import aiohttp
+import datetime
 
-# --- NÄKYMÄ: TIKETIN HALLINTA (Sulkeminen ja Loki) ---
+# --- 1. TIKETIN HALLINTA (Sulkeminen ja Loki) ---
 class TicketControlView(discord.ui.View):
     def __init__(self, bot):
         self.bot = bot
@@ -21,111 +24,119 @@ class TicketControlView(discord.ui.View):
         channel = interaction.channel
         await interaction.followup.send("📑 Luodaan keskustelulokia ja suljetaan kanava...")
 
-        # 1. Kerätään viestit lokia varten
-        logi_teksti = f"TIKETTI-LOKI: {channel.name}\nAvattu: {channel.created_at.strftime('%d.%m.%Y %H:%M')}\n---\n\n"
-        
+        # Kerätään viestit lokia varten
+        logi_teksti = f"TIKETTI-LOKI: {channel.name}\nSuljettu: {datetime.datetime.now().strftime('%d.%m.%Y %H:%M')}\n---\n\n"
         async for message in channel.history(limit=None, oldest_first=True):
             aika = message.created_at.strftime("%H:%M:%S")
-            # Käytetään clean_contentia, jotta maininnat muuttuvat tekstiksi (@user -> nimi)
-            sisalto = message.clean_content if message.content else "[Liitetiedosto tai Embed]"
-            logi_teksti += f"[{aika}] {message.author.name}: {sisalto}\n"
+            sisalto = message.clean_content if message.content else "[Liite/Embed/Kuva]"
+            logi_teksti += f"[{aika}] {message.author.display_name}: {sisalto}\n"
 
-        # 2. Luodaan tiedosto muistiin
+        # Luodaan tiedosto muistiin
         buffer = io.BytesIO(logi_teksti.encode('utf-8'))
+        buffer.seek(0) # Varmistetaan että lukupää on alussa
         tiedosto = discord.File(fp=buffer, filename=f"loki-{channel.name}.txt")
 
-        # 3. Lähetetään loki lokikanavalle
+        # Haetaan lokiasetukset
         config = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
-        loki_kanava_id = config.get("ticket_log_channel_id") if config else None
-        
-        loki_kohde = interaction.guild.get_channel(loki_kanava_id) if loki_kanava_id else None
-        ilmoitus = f"🔒 **Tiketti suljettu:** `{channel.name}`\nSulkija: {interaction.user.mention}"
-        
-        if loki_kohde:
-            await loki_kohde.send(content=ilmoitus, file=tiedosto)
+        loki_id = config.get("ticket_log_channel_id") if config else None
+        loki_kanava = interaction.guild.get_channel(int(loki_id)) if loki_id else None
+
+        if loki_kanava:
+            await loki_kanava.send(
+                content=f"🔒 **Tiketti suljettu:** `{channel.name}`\nSulkija: {interaction.user.mention}", 
+                file=tiedosto
+            )
         else:
-            # Varajärjestelmä: Lähetys sulkijalle jos lokikanavaa ei ole
             try:
                 await interaction.user.send(content=f"Tässä suljetun tiketin `{channel.name}` loki:", file=tiedosto)
             except:
                 pass
 
-        await asyncio.sleep(3)
+        await asyncio.sleep(5)
         try:
             await channel.delete()
         except Exception as e:
             print(f"Virhe kanavan poistossa: {e}")
 
-# --- NÄKYMÄ: TIKETIN AVAAMINEN ---
+# --- 2. TIKETIN AVAAMINEN ---
 class TicketView(discord.ui.View):
     def __init__(self, bot):
         self.bot = bot
         super().__init__(timeout=None)
+
+    async def generoi_ai_tervehdys(self, nimi):
+        """Käyttää Groqia luomaan lyhyen tervetuloviestin tikettiin."""
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            return "Hei! Kerro asiasi, niin ylläpito auttaa pian."
+
+        prompt = f"Toimi TeräsBotin tuki-apulaisena. Käyttäjä {nimi} avasi tiketin. Tervehdi häntä ja pyydä kuvailemaan ongelma lyhyesti. Max 2 lausetta."
+        headers = {"Authorization": f"Bearer {api_key.strip()}", "Content-Type": "application/json"}
+        payload = {
+            "model": "llama-3.1-8b-instant",
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.7
+        }
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post("https://api.groq.com/openai/v1/chat/completions", json=payload, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        return data['choices'][0]['message']['content'].strip()
+        except:
+            pass
+        return "Hei! Kerro asiasi, niin ylläpito auttaa pian."
 
     @discord.ui.button(label="Avaa Tiketti 🎫", style=discord.ButtonStyle.primary, custom_id="open_ticket_btn")
     async def open_ticket(self, interaction: discord.Interaction, button: discord.ui.Button):
         guild = interaction.guild
         user = interaction.user
         
-        # Haetaan asetukset tietokannasta
-        config = await self.bot.config_col.find_one({"guild_id": guild.id}) if hasattr(self.bot, 'config_col') else {}
-        staff_role_id = config.get("staff_role_id")
-        category_id = config.get("ticket_category_id")
+        # Haetaan konfiguraatio
+        config = await self.bot.config_col.find_one({"guild_id": guild.id})
+        if not config or "ticket_category_id" not in config:
+            return await interaction.response.send_message("❌ Tikettijärjestelmää ei ole vielä määritetty ylläpidon toimesta.", ephemeral=True)
 
-        # Oikeuksien määritys
+        staff_id = config.get("staff_role_id")
+        cat_id = config.get("ticket_category_id")
+
+        # Oikeudet
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(read_messages=False),
             user: discord.PermissionOverwrite(read_messages=True, send_messages=True, attach_files=True, embed_links=True),
             guild.me: discord.PermissionOverwrite(read_messages=True, manage_channels=True, send_messages=True)
         }
         
-        if staff_role_id:
-            staff_role = guild.get_role(int(staff_role_id))
-            if staff_role:
-                overwrites[staff_role] = discord.PermissionOverwrite(read_messages=True, send_messages=True)
+        staff_role = guild.get_role(int(staff_id)) if staff_id else None
+        if staff_role:
+            overwrites[staff_role] = discord.PermissionOverwrite(read_messages=True, send_messages=True)
 
-        category = guild.get_channel(int(category_id)) if category_id else None
-
-        # Luodaan kanava
+        # Kanavan luonti
+        category = guild.get_channel(int(cat_id)) if cat_id else None
         channel = await guild.create_text_channel(
             name=f"🎫-{user.name}",
-            overwrites=overwrites,
             category=category,
-            topic=f"Käyttäjän {user.name} tukitiketti."
+            overwrites=overwrites,
+            topic=f"Käyttäjän {user.name} tukipyyntö."
         )
         
-        await interaction.response.send_message(f"✅ Tiketti avattu kanavalle {channel.mention}", ephemeral=True)
-        
+        await interaction.response.send_message(f"✅ Tiketti avattu: {channel.mention}", ephemeral=True)
+
         # AI-tervehdys
-        ai_viesti = "Hei! Olen TeräsBotin tuki-apulainen. Kerro asiasi, niin ylläpito auttaa sinua pian."
-        
-        if hasattr(self.bot, 'ai') and self.bot.ai:
-            try:
-                prompt = (f"Toimi TeräsBotin tuki-vastaanottajana. Käyttäjä {user.name} avasi juuri tiketin. "
-                          f"Tervehdi häntä ja pyydä häntä kuvailemaan ongelmansa. Max 2 lausetta.")
-                
-                loop = asyncio.get_event_loop()
-                response = await loop.run_in_executor(
-                    None, 
-                    lambda: self.bot.ai.models.generate_content(model=self.bot.ai_malli, contents=prompt)
-                )
-                if response.text:
-                    ai_viesti = response.text
-            except Exception as e:
-                print(f"AI-virhe tiketissä: {e}")
+        ai_viesti = await self.generoi_ai_tervehdys(user.display_name)
 
         embed = discord.Embed(
-            title="Uusi tukipyyntö 🎫",
-            description=f"Hei {user.mention}!\n\n**Viesti botilta:**\n{ai_viesti}",
+            title="Uusi tukipyyntö 🎫", 
+            description=f"Hei {user.mention}!\n\n**Botti-apulainen:**\n{ai_viesti}", 
             color=0x3498db
         )
-        embed.set_footer(text="Ylläpito on ilmoitettu. Voit sulkea tiketin alta.")
+        embed.set_footer(text="Ylläpito on ilmoitettu. Voit sulkea tiketin painamalla nappia.")
         
-        # Lähetetään viesti ja tägätään staff jos rooli löytyy
-        staff_tag = f"<@&{staff_role_id}>" if staff_role_id else ""
+        staff_tag = f"{staff_role.mention}" if staff_role else ""
         await channel.send(content=f"{user.mention} {staff_tag}", embed=embed, view=TicketControlView(self.bot))
 
-# --- COG: PÄÄKOMENNOT ---
+# --- 3. COG JA PÄÄKOMENNOT ---
 class Tiketit(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -133,8 +144,6 @@ class Tiketit(commands.Cog):
     @app_commands.command(name="aseta_tiketit", description="⚙️ Määritä tikettien kategoria, rooli ja lokikanava")
     @app_commands.checks.has_permissions(administrator=True)
     async def aseta_tiketit(self, interaction: discord.Interaction, kategoria: discord.CategoryChannel, rooli: discord.Role, lokikanava: discord.TextChannel):
-        await interaction.response.defer(ephemeral=True)
-        
         await self.bot.config_col.update_one(
             {"guild_id": interaction.guild.id},
             {"$set": {
@@ -144,8 +153,7 @@ class Tiketit(commands.Cog):
             }},
             upsert=True
         )
-        
-        await interaction.followup.send(f"✅ Asetukset tallennettu!\nKategoria: {kategoria.name}\nRooli: {rooli.name}\nLoki: {lokikanava.mention}")
+        await interaction.response.send_message(f"✅ Asetukset tallennettu! Lokit ohjattu kanavalle {lokikanava.mention}", ephemeral=True)
 
     @app_commands.command(name="tikettipaneeli", description="Luo paneeli tikettien avaamista varten")
     @app_commands.checks.has_permissions(administrator=True)
@@ -165,6 +173,6 @@ class Tiketit(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Tiketit(bot))
-    # Rekisteröidään näkymät botin globaaliin tilaan, jotta ne toimivat ikuisesti
+    # Pysyvät näkymät (Toimivat botin restartin jälkeen)
     bot.add_view(TicketView(bot))
     bot.add_view(TicketControlView(bot))

@@ -7,34 +7,43 @@ import os
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Kokeillaan näitä molempia automaattisesti
-        self.urls = [
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
-            "https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent"
-        ]
+        # Groqin API-osoite
+        self.url = "https://api.groq.com/openai/v1/chat/completions"
 
-    @app_commands.command(name="kysy", description="🤖 Kysy Geminiltä (Auto-fix versio)")
+    @app_commands.command(name="kysy", description="🤖 Kysy tekoälyltä (Groq Llama 3)")
     async def kysy(self, interaction: discord.Interaction, kysymys: str):
         await interaction.response.defer()
-        api_key = os.getenv("GEMINI_API_KEY")
         
-        async with aiohttp.ClientSession() as session:
-            for url in self.urls:
-                payload = {"contents": [{"parts": [{"text": kysymys}]}]}
-                try:
-                    async with session.post(f"{url}?key={api_key}", json=payload) as resp:
-                        if resp.status == 200:
-                            data = await resp.json()
-                            vastaus = data['candidates'][0]['content']['parts'][0]['text']
-                            await interaction.followup.send(vastaus[:2000])
-                            return # Onnistui! Lopetetaan tähän.
-                        else:
-                            print(f"URL {url} epäonnistui statuskoodilla {resp.status}")
-                except Exception as e:
-                    print(f"Virhe kokeillessa {url}: {e}")
+        api_key = os.getenv("GROQ_API_KEY")
+        
+        # Viestin runko Groqin ymmärtämässä muodossa
+        payload = {
+            "model": "llama3-8b-8192",
+            "messages": [
+                {"role": "system", "content": "Olet avulias suomenkielinen assistentti."},
+                {"role": "user", "content": kysymys}
+            ],
+            "temperature": 0.7
+        }
+        
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json"
+        }
 
-            # Jos kumpikaan ei toiminut:
-            await interaction.followup.send("❌ Google antaa edelleen 404-virhettä. Järjestelmä ei ole vielä aktivoitunut laskutuksen vahvistuksesta huolimatta. Kokeile 15min päästä uudelleen.")
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(self.url, json=payload, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        vastaus = data['choices'][0]['message']['content']
+                        await interaction.followup.send(vastaus[:2000])
+                    else:
+                        error_text = await resp.text()
+                        await interaction.followup.send(f"❌ Groq-virhe: {resp.status}")
+                        print(f"DEBUG: {error_text}")
+        except Exception as e:
+            await interaction.followup.send(f"❌ Koodivirhe: {e}")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

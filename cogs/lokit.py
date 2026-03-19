@@ -7,7 +7,11 @@ class Lokit(commands.Cog):
         self.bot = bot
 
     async def get_log_channel(self, guild):
-        """Hakee lokikanavan tietokannasta."""
+        """Hakee lokikanavan tietokannasta main.py:n kautta."""
+        # Varmistetaan että config_col on olemassa
+        if not hasattr(self.bot, 'config_col') or self.bot.config_col is None:
+            return None
+            
         conf = await self.bot.config_col.find_one({"guild_id": guild.id})
         if conf and "modlog_channel_id" in conf:
             return guild.get_channel(int(conf["modlog_channel_id"]))
@@ -21,10 +25,18 @@ class Lokit(commands.Cog):
         
         channel = await self.get_log_channel(message.guild)
         if channel:
-            embed = discord.Embed(title="🗑️ Viesti poistettu", color=discord.Color.red(), timestamp=datetime.utcnow())
+            embed = discord.Embed(
+                title="🗑️ Viesti poistettu", 
+                color=discord.Color.red(), 
+                timestamp=datetime.utcnow()
+            )
             embed.add_field(name="Lähettäjä", value=message.author.mention)
             embed.add_field(name="Kanava", value=message.channel.mention)
-            embed.add_field(name="Sisältö", value=message.content or "Ei tekstiä (mahdollisesti kuva/tiedosto)", inline=False)
+            
+            # Tarkistetaan onko sisältöä (jos viesti on vanha, se ei välttämättä ole välimuistissa)
+            content = message.content if message.content else "*Ei tekstiä tai viesti liian vanha välimuistiin.*"
+            embed.add_field(name="Sisältö", value=content[:1024], inline=False)
+            
             await channel.send(embed=embed)
 
     @commands.Cog.listener()
@@ -33,18 +45,22 @@ class Lokit(commands.Cog):
         
         channel = await self.get_log_channel(before.guild)
         if channel:
-            embed = discord.Embed(title="📝 Viestiä muokattu", color=discord.Color.orange(), timestamp=datetime.utcnow())
+            embed = discord.Embed(
+                title="📝 Viestiä muokattu", 
+                color=discord.Color.orange(), 
+                timestamp=datetime.utcnow()
+            )
             embed.add_field(name="Muokkaaja", value=before.author.mention)
             embed.add_field(name="Kanava", value=before.channel.mention)
-            embed.add_field(name="Ennen", value=before.content, inline=False)
-            embed.add_field(name="Jälkeen", value=after.content, inline=False)
+            embed.add_field(name="Ennen", value=before.content[:1024] or "*Tyhjä*", inline=False)
+            embed.add_field(name="Jälkeen", value=after.content[:1024] or "*Tyhjä*", inline=False)
+            
             await channel.send(embed=embed)
 
-    # --- JÄSENLOKIT (UUDET) ---
+    # --- JÄSENLOKIT ---
 
     @commands.Cog.listener()
     async def on_member_join(self, member):
-        """Loggaa kun uusi jäsen liittyy palvelimelle."""
         channel = await self.get_log_channel(member.guild)
         if channel:
             embed = discord.Embed(
@@ -53,25 +69,21 @@ class Lokit(commands.Cog):
                 color=discord.Color.green(), 
                 timestamp=datetime.utcnow()
             )
-            embed.add_field(name="Käyttäjänimi", value=f"{member.name}#{member.discriminator}")
+            # Moderni tapa näyttää käyttäjänimi (ilman #0000 jos mahdollista)
+            embed.add_field(name="Käyttäjätunnus", value=str(member))
             embed.add_field(name="Tunnus (ID)", value=member.id)
             embed.set_thumbnail(url=member.display_avatar.url)
             await channel.send(embed=embed)
 
     @commands.Cog.listener()
     async def on_member_remove(self, member):
-        """Loggaa kun jäsen poistuu tai potkitaan/bannitaan."""
         channel = await self.get_log_channel(member.guild)
         if channel:
             embed = discord.Embed(
                 title="📤 Jäsen poistui", 
-                description=f"**{member.name}** poistui palvelimelta.",
+                description=f"**{member}** poistui palvelimelta.",
                 color=discord.Color.dark_grey(), 
                 timestamp=datetime.utcnow()
             )
             embed.add_field(name="Tunnus (ID)", value=member.id)
-            embed.set_thumbnail(url=member.display_avatar.url)
-            await channel.send(embed=embed)
-
-async def setup(bot):
-    await bot.add_cog(Lokit(bot))
+            embed.set

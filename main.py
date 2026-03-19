@@ -12,28 +12,34 @@ class TerasBot(commands.Bot):
         )
         self.db = None
         self.db_client = None
+        self.config_col = None
 
     async def setup_hook(self):
-        # 🗄️ TIETOKANTAYHTEYS (Railwayn MONGODB_URL)
+        # 🗄️ TIETOKANTAYHTEYS
         uri = os.getenv("MONGODB_URL") or os.getenv("MONGO_URI")
         
         if uri:
             try:
-                # Alustetaan client
                 self.db_client = motor.motor_asyncio.AsyncIOMotorClient(
                     uri, 
                     serverSelectionTimeoutMS=5000
                 )
-                # Valitaan tietokanta (get_default_database hakee sen URL-osoitteesta)
-                self.db = self.db_client.get_default_database()
                 
-                # Testataan yhteys heti
+                # Pakotetaan tietokannan nimi, jos URL ei sitä sisällä
+                # Voit muuttaa 'terasbot_db' nimeksi miksi haluat
+                self.db = self.db_client.get_default_database()
+                if self.db is None:
+                    self.db = self.db_client["terasbot_db"]
+                
+                self.config_col = self.db["config"]
+                
+                # Testataan yhteys
                 await self.db_client.admin.command('ping')
-                print("🗄️ MongoDB yhteys luotu onnistuneesti pilveen.")
+                print(f"🗄️ MongoDB yhteys luotu: {self.db.name}")
             except Exception as e:
                 print(f"❌ Kriittinen virhe tietokantayhteydessä: {e}")
         else:
-            print("⚠️ VAROITUS: Tietokantamuuttujaa (MONGODB_URL) ei löytynyt!")
+            print("⚠️ VAROITUS: MONGODB_URL-muuttujaa ei löytynyt!")
 
         # 📦 LADATAAN COGIT
         for filename in os.listdir('./cogs'):
@@ -48,12 +54,13 @@ class TerasBot(commands.Bot):
         await self.tree.sync()
         print("✅ Slash-komennot synkronoitu!")
 
-# Botin käynnistys
+# Botin alustus
 bot = TerasBot()
 
 async def main():
     async with bot:
-        await bot.start(os.getenv("DISCORD_TOKEN"))
+        token = os.getenv("DISCORD_TOKEN")
+        await bot.start(token)
 
 if __name__ == "__main__":
     asyncio.run(main())

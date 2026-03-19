@@ -19,11 +19,17 @@ class TerasBot(commands.Bot):
         
         if uri:
             try:
+                # Alustetaan client
                 self.db_client = motor.motor_asyncio.AsyncIOMotorClient(uri)
                 
-                # Pakotetaan tietokannan nimi, jos se puuttuu URL:sta. 
-                # Tämä korjaa "No default database name" -virheen.
-                self.db = self.db_client.get_default_database()
+                # HAETAAN TIETOKANTA:
+                # Jos URL:n lopussa on nimi (esim. /nimi), käytetään sitä.
+                # Jos ei ole, pakotetaan nimeksi 'terasbot_db'.
+                try:
+                    self.db = self.db_client.get_default_database()
+                except:
+                    self.db = None
+
                 if self.db is None:
                     self.db = self.db_client["terasbot_db"]
                 
@@ -51,7 +57,8 @@ bot = TerasBot()
 
 async def main():
     async with bot:
-        await bot.start(os.getenv("DISCORD_TOKEN"))
+        token = os.getenv("DISCORD_TOKEN")
+        await bot.start(token)
 
 if __name__ == "__main__":
     asyncio.run(main())

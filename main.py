@@ -8,28 +8,32 @@ class TerasBot(commands.Bot):
     def __init__(self):
         super().__init__(
             command_prefix="!",
-            intents=discord.Intents.all(),
-            application_id=int(os.getenv("APPLICATION_ID"))
+            intents=discord.Intents.all()
         )
         self.db = None
-        self.config_col = None
+        self.db_client = None
 
     async def setup_hook(self):
-        # 🗄️ TIETOKANTAYHTEYS
-        # Railway käyttää nimeä MONGODB_URL, mutta varmuuden vuoksi katsotaan molemmat
+        # 🗄️ TIETOKANTAYHTEYS (Railwayn MONGODB_URL)
         uri = os.getenv("MONGODB_URL") or os.getenv("MONGO_URI")
         
         if uri:
             try:
-                self.db_client = motor.motor_asyncio.AsyncIOMotorClient(uri)
-                # Hae oletustietokunta Railwaysta
+                # Alustetaan client
+                self.db_client = motor.motor_asyncio.AsyncIOMotorClient(
+                    uri, 
+                    serverSelectionTimeoutMS=5000
+                )
+                # Valitaan tietokanta (get_default_database hakee sen URL-osoitteesta)
                 self.db = self.db_client.get_default_database()
-                self.config_col = self.db["config"]
+                
+                # Testataan yhteys heti
+                await self.db_client.admin.command('ping')
                 print("🗄️ MongoDB yhteys luotu onnistuneesti pilveen.")
             except Exception as e:
-                print(f"❌ Virhe tietokantayhteydessä: {e}")
+                print(f"❌ Kriittinen virhe tietokantayhteydessä: {e}")
         else:
-            print("⚠️ VAROITUS: MONGODB_URL ympäristömuuttujaa ei löytynyt!")
+            print("⚠️ VAROITUS: Tietokantamuuttujaa (MONGODB_URL) ei löytynyt!")
 
         # 📦 LADATAAN COGIT
         for filename in os.listdir('./cogs'):
@@ -46,4 +50,10 @@ class TerasBot(commands.Bot):
 
 # Botin käynnistys
 bot = TerasBot()
-bot.run(os.getenv("DISCORD_TOKEN"))
+
+async def main():
+    async with bot:
+        await bot.start(os.getenv("DISCORD_TOKEN"))
+
+if __name__ == "__main__":
+    asyncio.run(main())

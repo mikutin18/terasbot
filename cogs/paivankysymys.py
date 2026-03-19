@@ -10,7 +10,6 @@ class PaivanKysymys(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.lahetetty_tanaan = False
-        self.url = "https://api.api.groq.com/openai/v1/chat/completions" # Groq API URL
         self.kysymys_loop.start()
 
     def cog_unload(self):
@@ -24,7 +23,7 @@ class PaivanKysymys(commands.Cog):
 
         system_instruction = (
             "Olet yhteisön keskustelun herättäjä. Keksi yksi mielenkiintoinen, hauska tai "
-            "pohdintaa herättävä 'Päivän kysymys' suomeksi. Aihe vapaa (pelit, elämä, teknologia). "
+            "pohdintaa herättävä 'Päivän kysymys' suomeksi. Aihe vapaa. "
             "Pidä lyhyenä ja käytä emojeita. Vastaa PELKKÄ kysymys."
         )
 
@@ -44,40 +43,49 @@ class PaivanKysymys(commands.Cog):
                     if resp.status == 200:
                         data = await resp.json()
                         return data['choices'][0]['message']['content'].strip()
-        except Exception as e:
-            print(f"⚠️ AI-virhe kysymyksen haussa: {e}")
+        except:
+            pass
         
-        # Varakysymykset jos AI epäonnistuu
-        varalla = [
-            "Mikä on paras peli jota olet pelannut tänä vuonna? 🎮",
-            "Jos voisit matkustaa mihin tahansa juuri nyt, minne menisit? ✈️",
-            "Mikä on paras tapa aloittaa aamu? ☕",
-            "Mikä teknologia on muuttanut elämääsi eniten? 📱"
-        ]
+        varalla = ["Mikä on paras peli jota olet pelannut? 🎮", "Paras tapa aloittaa aamu? ☕"]
         return random.choice(varalla)
 
     @tasks.loop(minutes=30)
     async def kysymys_loop(self):
         """Tarkistaa kellonajan ja lähettää kysymyksen klo 10:00."""
         await self.bot.wait_until_ready()
-        
         nyt = datetime.datetime.now()
         
-        # Tarkistetaan onko kello 10 ja ettei ole vielä lähetetty
+        if nyt.hour == 0:
+            self.lahetetty_tanaan = False
+
         if nyt.hour == 10 and not self.lahetetty_tanaan:
-            # Käydään läpi kaikki palvelimet joissa botti on
-            async for config in self.bot.config_col.find({"kysymys_kanava": {"$exists": True}}):
-                guild_id = int(config["guild_id"])
-                channel_id = int(config["kysymys_kanava"])
+            self.lahetetty_tanaan = True
+            
+            cursor = self.bot.config_col.find({"kysymys_kanava": {"$exists": True}})
+            async for config in cursor:
+                guild = self.bot.get_guild(int(config["guild_id"]))
+                kanava = guild.get_channel(int(config["kysymys_kanava"])) if guild else None
                 
-                guild = self.bot.get_guild(guild_id)
-                if guild:
-                    kanava = guild.get_channel(channel_id)
-                    if kanava:
-                        kysymys = await self.hae_ai_kysymys()
-                        
-                        embed = discord.Embed(
-                            title="📅 Päivän Kysymys",
-                            description=f"### {kysymys}",
-                            color=0x9b59b6,
-                            timestamp=datetime.datetime.now()
+                if kanava:
+                    kysymys = await self.hae_ai_kysymys()
+                    embed = discord.Embed(
+                        title="📅 Päivän Kysymys",
+                        description=f"### {kysymys}",
+                        color=0x9b59b6,
+                        timestamp=datetime.datetime.now()
+                    )
+                    embed.set_footer(text="Vastaa ja aloita keskustelu!")
+                    await kanava.send(embed=embed)
+
+    @app_commands.command(name="aseta_kysymyskanava", description="Aseta kanava päivän kysymyksille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def set_kysymys_channel(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"kysymys_kanava": kanava.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Kanava asetettu: {kanava.mention}", ephemeral=True)
+
+async def setup(bot):
+    await bot.add_cog(PaivanKysymys(bot))

@@ -1,37 +1,60 @@
 import discord
-from discord.ext import commands, tasks
 from discord import app_commands
+from discord.ext import commands, tasks
 import datetime
+import os
+import aiohttp
 import random
-import asyncio
 
 class PaivanKysymys(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.lahetetty_tanaan = False
+        self.url = "https://api.api.groq.com/openai/v1/chat/completions" # Groq API URL
         self.kysymys_loop.start()
 
     def cog_unload(self):
         self.kysymys_loop.cancel()
 
     async def hae_ai_kysymys(self):
-        """Pyytää Geminiltä päivän kysymyksen."""
-        if hasattr(self.bot, 'ai') and self.bot.ai:
-            try:
-                prompt = (
-                    "Toimi yhteisön keskustelun herättäjänä. Keksi yksi mielenkiintoinen, hauska tai "
-                    "pohdintaa herättävä 'Päivän kysymys' suomeksi. Aihe vapaa (pelit, elämä, teknologia). "
-                    "Pidä lyhyenä ja käytä emojeita. Älä käytä tervehdyksiä, vain itse kysymys."
-                )
-                response = self.bot.ai.models.generate_content(
-                    model=self.bot.ai_malli, 
-                    contents=prompt
-                )
-                return response.text.strip()
-            except Exception as e:
-                print(f"⚠️ AI-virhe kysymyksessä: {e}")
+        """Pyytää Groqilta päivän kysymyksen."""
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            return "Mikä on tavoitteesi tälle päivälle? ✨"
+
+        system_instruction = (
+            "Olet yhteisön keskustelun herättäjä. Keksi yksi mielenkiintoinen, hauska tai "
+            "pohdintaa herättävä 'Päivän kysymys' suomeksi. Aihe vapaa (pelit, elämä, teknologia). "
+            "Pidä lyhyenä ja käytä emojeita. Vastaa PELKKÄ kysymys."
+        )
+
+        payload = {
+            "model": "llama-3.1-8b-instant",
+            "messages": [{"role": "system", "content": system_instruction}],
+            "temperature": 0.8
+        }
+        headers = {
+            "Authorization": f"Bearer {api_key.strip()}",
+            "Content-Type": "application/json"
+        }
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post("https://api.groq.com/openai/v1/chat/completions", json=payload, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        return data['choices'][0]['message']['content'].strip()
+        except Exception as e:
+            print(f"⚠️ AI-virhe kysymyksen haussa: {e}")
         
-        return "Mikä on ollut viikkosi paras hetki? 😊"
+        # Varakysymykset jos AI epäonnistuu
+        varalla = [
+            "Mikä on paras peli jota olet pelannut tänä vuonna? 🎮",
+            "Jos voisit matkustaa mihin tahansa juuri nyt, minne menisit? ✈️",
+            "Mikä on paras tapa aloittaa aamu? ☕",
+            "Mikä teknologia on muuttanut elämääsi eniten? 📱"
+        ]
+        return random.choice(varalla)
 
     @tasks.loop(minutes=30)
     async def kysymys_loop(self):
@@ -40,54 +63,21 @@ class PaivanKysymys(commands.Cog):
         
         nyt = datetime.datetime.now()
         
-        # Lähetetään kysymys aamulla klo 10:00 - 10:30 välillä
+        # Tarkistetaan onko kello 10 ja ettei ole vielä lähetetty
         if nyt.hour == 10 and not self.lahetetty_tanaan:
-            # Haetaan kanava DB:stä
-            config = await self.bot.config_col.find_one({"guild_id": "global_config"})
-            
-            if config and "kysymys_kanava" in config:
-                kanava = self.bot.get_channel(int(config["kysymys_kanava"]))
-                if kanava:
-                    kysymys = await self.hae_ai_kysymys()
-                    
-                    embed = discord.Embed(
-                        title="📅 Päivän Kysymys",
-                        description=f"### {kysymys}",
-                        color=0x9b59b6
-                    )
-                    embed.set_footer(text="Vastaa alle ja osallistu keskusteluun!")
-                    
-                    await kanava.send(embed=embed)
-                    self.lahetetty_tanaan = True
-                    print("✅ Päivän kysymys lähetetty onnistuneesti.")
-            else:
-                print("⚠️ Päivän kysymys: Kanavaa ei ole asetettu (/aseta_kysymyskanava)")
-
-        # Nollataan flag keskiyöllä
-        if nyt.hour == 0:
-            self.lahetetty_tanaan = False
-
-    @app_commands.command(name="aseta_kysymyskanava", description="Valitse kanava automaattisille kysymyksille")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def aseta_kanava(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.defer(ephemeral=True)
-        
-        await self.bot.config_col.update_one(
-            {"guild_id": "global_config"},
-            {"$set": {"kysymys_kanava": kanava.id}},
-            upsert=True
-        )
-        
-        await interaction.followup.send(f"✅ Päivän kysymykset lähetetään jatkossa kanavalle: {kanava.mention}")
-
-    @app_commands.command(name="kysymys_testi", description="Luo päivän kysymys välittömästi (vain testaus)")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def kysymys_testi(self, interaction: discord.Interaction):
-        await interaction.response.defer()
-        kysymys = await self.hae_ai_kysymys()
-        
-        embed = discord.Embed(title="📅 Päivän Kysymys (Testi)", description=kysymys, color=0x9b59b6)
-        await interaction.followup.send(embed=embed)
-
-async def setup(bot):
-    await bot.add_cog(PaivanKysymys(bot))
+            # Käydään läpi kaikki palvelimet joissa botti on
+            async for config in self.bot.config_col.find({"kysymys_kanava": {"$exists": True}}):
+                guild_id = int(config["guild_id"])
+                channel_id = int(config["kysymys_kanava"])
+                
+                guild = self.bot.get_guild(guild_id)
+                if guild:
+                    kanava = guild.get_channel(channel_id)
+                    if kanava:
+                        kysymys = await self.hae_ai_kysymys()
+                        
+                        embed = discord.Embed(
+                            title="📅 Päivän Kysymys",
+                            description=f"### {kysymys}",
+                            color=0x9b59b6,
+                            timestamp=datetime.datetime.now()

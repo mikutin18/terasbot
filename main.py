@@ -15,25 +15,21 @@ class TerasBot(commands.Bot):
         self.config_col = None
 
     async def setup_hook(self):
-        # 🗄️ TIETOKANTAYHTEYS
+        # 🗄️ TIETOKANTAYHTEYS (Railwayn MONGODB_URL)
         uri = os.getenv("MONGODB_URL") or os.getenv("MONGO_URI")
         
         if uri:
             try:
-                self.db_client = motor.motor_asyncio.AsyncIOMotorClient(
-                    uri, 
-                    serverSelectionTimeoutMS=5000
-                )
+                self.db_client = motor.motor_asyncio.AsyncIOMotorClient(uri, serverSelectionTimeoutMS=5000)
                 
-                # Pakotetaan tietokannan nimi, jos URL ei sitä sisällä
-                # Voit muuttaa 'terasbot_db' nimeksi miksi haluat
+                # Pakotetaan tietokannan nimi (Railwayssa oletus on usein 'test')
                 self.db = self.db_client.get_default_database()
                 if self.db is None:
                     self.db = self.db_client["terasbot_db"]
                 
                 self.config_col = self.db["config"]
                 
-                # Testataan yhteys
+                # Testataan yhteys heti
                 await self.db_client.admin.command('ping')
                 print(f"🗄️ MongoDB yhteys luotu: {self.db.name}")
             except Exception as e:
@@ -42,6 +38,7 @@ class TerasBot(commands.Bot):
             print("⚠️ VAROITUS: MONGODB_URL-muuttujaa ei löytynyt!")
 
         # 📦 LADATAAN COGIT
+        # Tämä looppi lataa kaikki .py tiedostot cogs-kansiosta
         for filename in os.listdir('./cogs'):
             if filename.endswith('.py'):
                 try:

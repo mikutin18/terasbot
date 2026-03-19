@@ -2,6 +2,7 @@ import discord
 from discord.ext import commands
 import os
 import asyncio
+import datetime # Lisätty uptimea varten
 from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 
@@ -12,13 +13,13 @@ class TerasBot(commands.Bot):
         intents = discord.Intents.default()
         intents.message_content = True
         intents.members = True
-        # Prefix on !, mutta käytämme pääasiassa Slash-komentoja (/)
         super().__init__(command_prefix="!", intents=intents, help_command=None)
         
         self.db = None
         self.config_col = None
-        # PÄIVITETTY: Haetaan Groq-avain Geminin sijaan
         self.ai_key = os.getenv("GROQ_API_KEY") 
+        # Tallennetaan käynnistysaika heti
+        self.start_time = datetime.datetime.now(datetime.timezone.utc)
 
     async def setup_hook(self):
         # MongoDB-yhteys
@@ -30,7 +31,7 @@ class TerasBot(commands.Bot):
         except Exception as e:
             print(f"❌ MongoDB virhe: {e}")
         
-        # Ladataan kaikki Cog-tiedostot cogs-kansiosta
+        # Ladataan cogit
         for filename in os.listdir("./cogs"):
             if filename.endswith(".py"):
                 try:
@@ -39,12 +40,10 @@ class TerasBot(commands.Bot):
                 except Exception as e:
                     print(f"❌ Virhe ladattaessa {filename}: {e}")
         
-        # Synkronoidaan Slash-komennot Discordiin
         await self.tree.sync()
         print("✅ Slash-komennot synkronoitu ja botti valmis!")
 
 async def main():
-    # Varmistetaan että token löytyy ennen aloitusta
     token = os.getenv("DISCORD_TOKEN")
     if not token:
         print("❌ Virhe: DISCORD_TOKEN puuttuu!")

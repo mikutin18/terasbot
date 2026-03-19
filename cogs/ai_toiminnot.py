@@ -3,82 +3,90 @@ from discord import app_commands
 from discord.ext import commands
 import aiohttp
 import os
-from datetime import datetime
+import json
 
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.url = "https://api.groq.com/openai/v1/chat/completions"
-        self.db = bot.db["ai_muisti"]
+        self.groq_api_key = os.getenv("GROQ_API_KEY")
 
-    # --- 1. KOMENTO MUISTIN TYHJENTÄMISEEN ---
-    @app_commands.command(name="unohda", description="Clear your conversation memory with TERÄSBOT")
-    async def unohda(self, interaction: discord.Interaction):
-        user_id = str(interaction.user.id)
-        result = await self.db.delete_many({"user_id": user_id})
-        
-        if result.deleted_count > 0:
-            await interaction.response.send_message("Selvä homma! Pyyhin muistini, aloitetaan puhtaalta pöydältä. 🧼🤖", ephemeral=True)
-        else:
-            await interaction.response.send_message("Eipä mulla ollutkaan mitään tallennettuna susta! 😊", ephemeral=True)
+    async def hanki_ai_vastaus(self, prompt):
+        """Yleinen funktio Groq AI:n kutsumiseen."""
+        if not self.groq_api_key:
+            return "AI ei ole käytössä (API-avain puuttuu)."
 
-    # --- 2. PERUS KYSY-KOMENTO (MUISTILLA) ---
-    @app_commands.command(name="kysy", description="Chat with TERÄSBOT (with memory)")
-    async def kysy(self, interaction: discord.Interaction, kysymys: str):
-        await interaction.response.defer()
-        
-        user_id = str(interaction.user.id)
-        api_key = os.getenv("GROQ_API_KEY")
-
-        # Haetaan muisti (5 viestiä)
-        muisti_cursor = self.db.find({"user_id": user_id}).sort("timestamp", -1).limit(5)
-        vanhat_viestit = []
-        async for doc in muisti_cursor:
-            vanhat_viestit.append({"role": "assistant", "content": doc["vastaus"]})
-            vanhat_viestit.append({"role": "user", "content": doc["kysymys"]})
-        vanhat_viestit.reverse()
-
-        system_instruction = (
-            "Olet TERÄSBOT, rento suomalainen Discord-käyttäjä. "
-            "Muistat aiemman keskustelun ja vastaat sen perusteella luonnollisesti. "
-            "Ole ytimekäs, käytä hymiöitä ja vältä robottimaista puhetta."
-        )
-
-        messages = [{"role": "system", "content": system_instruction}]
-        messages.extend(vanhat_viestit)
-        messages.append({"role": "user", "content": kysymys})
-
-        try:
-            vastaus = await self.get_groq_response(messages, api_key)
-            if vastaus:
-                await self.db.insert_one({
-                    "user_id": user_id,
-                    "kysymys": kysymys,
-                    "vastaus": vastaus,
-                    "timestamp": datetime.utcnow()
-                })
-                await interaction.followup.send(vastaus[:2000])
-        except Exception as e:
-            await interaction.followup.send(f"❌ Jotain meni vikaan: {e}")
-
-    # --- 3. ÄLYKÄS SÄÄ-NEUVOJA (APUFUNKTIO) ---
-    # Tätä funktiota voit kutsua sää-cogistasi tai käyttää suoraan tässä
-    async def get_groq_response(self, messages, api_key):
+        url = "https://api.groq.com/openai/v1/chat/completions"
         headers = {
-            "Authorization": f"Bearer {api_key.strip()}",
+            "Authorization": f"Bearer {self.groq_api_key}",
             "Content-Type": "application/json"
         }
         payload = {
             "model": "llama-3.1-8b-instant",
-            "messages": messages,
+            "messages": [{"role": "user", "content": prompt}],
             "temperature": 0.7
         }
-        async with aiohttp.ClientSession() as session:
-            async with session.post(self.url, json=payload, headers=headers) as resp:
-                if resp.status == 200:
-                    data = await resp.json()
-                    return data['choices'][0]['message']['content']
-                return None
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post(url, json=payload, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        return data['choices'][0]['message']['content']
+                    return f"AI-virhe: Status {resp.status}"
+        except Exception as e:
+            return f"Yhteysvirhe AI-palveluun: {e}"
+
+    @app_commands.command(name="ai_kysy", description="Kysy jotain TeräsBotin tekoälyltä")
+    async def kysy_ai(self, interaction: discord.Interaction, kysymys: str):
+        await interaction.response.defer()
+        vastaus = await self.hanki_ai_vastaus(kysymys)
+        
+        embed = discord.Embed(title="TeräsBot AI", description=vastaus, color=discord.Color.blue())
+        await interaction.followup.send(embed=embed)
+
+    @app_commands.command(name="aseta_raportit", description="Aseta kanava AI-analysoiduille raporteille")
+    @app_commands.checks.has_permissions(administrator=True)
+    async def aseta_raportit(self, interaction: discord.Interaction, kanava: discord.TextChannel):
+        if not self.bot.db:
+            return await interaction.response.send_message("❌ Tietokanta ei ole valmis.", ephemeral=True)
+
+        await self.bot.config_col.update_one(
+            {"guild_id": interaction.guild.id},
+            {"$set": {"report_channel_id": kanava.id}},
+            upsert=True
+        )
+        await interaction.response.send_message(f"✅ Raportit ohjattu kanavalle {kanava.mention}", ephemeral=True)
+
+    @app_commands.command(name="raportoi", description="Raportoi sääntörikkomus AI-analyysia varten")
+    async def raportoi(self, interaction: discord.Interaction, kayttaja: discord.Member, syy: str):
+        await interaction.response.defer(ephemeral=True)
+        
+        # TURVATARKISTUS: Onko tietokanta ja config olemassa?
+        if not self.bot.db:
+            return await interaction.followup.send("❌ Tietokanta ei ole valmis.")
+
+        config = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
+        
+        # TÄMÄ KORJAA 'NoneType' VIRHEEN
+        if not config or "report_channel_id" not in config:
+            return await interaction.followup.send("❌ Ylläpito ei ole vielä asettanut raportointikanavaa komennolla `/aseta_raportit`.")
+
+        raportti_kanava = self.bot.get_channel(config["report_channel_id"])
+        if not raportti_kanava:
+            return await interaction.followup.send("❌ Raportointikanavaa ei löydy. Pyydä ylläpitoa asettamaan se uudelleen.")
+
+        # AI-analyysi raportille
+        prompt = f"Analysoi seuraava Discord-raportti: Käyttäjä {kayttaja.name} raportoitu syystä: '{syy}'. Arvioi kiireellisyys asteikolla 1-5 ja anna lyhyt suositus ylläpidolle."
+        analyysi = await self.hanki_ai_vastaus(prompt)
+
+        embed = discord.Embed(title="Uusi Raportti (AI Analysoitu)", color=discord.Color.red())
+        embed.add_field(name="Raportoitu", value=kayttaja.mention, inline=True)
+        embed.add_field(name="Ilmoittaja", value=interaction.user.mention, inline=True)
+        embed.add_field(name="Alkuperäinen syy", value=syy, inline=False)
+        embed.add_field(name="AI-analyysi & Kiireellisyys", value=analyysi, inline=False)
+
+        await raportti_kanava.send(embed=embed)
+        await interaction.followup.send("✅ Raportti lähetetty ja analysoitu ylläpitoa varten.")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

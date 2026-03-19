@@ -73,3 +73,17 @@ class Moderointi(commands.Cog):
     async def aseta_lokit(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         """Tallentaa lokikanavan ID:n MongoDB:hen. Avain on sama kuin lokit.py:ssä."""
         await interaction.response.defer(ephemeral=True)
+        
+        try:
+            # Käytetään botin config_col -kokoelmaa, joka alustettiin main.py:ssä
+            await self.bot.config_col.update_one(
+                {"guild_id": interaction.guild.id},
+                {"$set": {"modlog_channel_id": str(kanava.id)}},
+                upsert=True
+            )
+            await interaction.followup.send(f"✅ Moderointilokit ohjattu kanavalle: {kanava.mention}")
+        except Exception as e:
+            await interaction.followup.send(f"❌ Virhe asetusten tallennuksessa: {e}")
+
+async def setup(bot):
+    await bot.add_cog(Moderointi(bot))

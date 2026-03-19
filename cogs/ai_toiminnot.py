@@ -3,40 +3,47 @@ from discord import app_commands
 from discord.ext import commands
 import aiohttp
 import os
-import random
+from datetime import datetime
 
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.url = "https://api.groq.com/openai/v1/chat/completions"
+        # Viitataan botin main-tiedostossa luotuun tietokantaan
+        self.db = bot.db["ai_muisti"] 
 
-    @app_commands.command(name="kysy", description="🤖 Kysy TERÄSBOTilta (Ihmisläheinen versio)")
+    @app_commands.command(name="kysy", description="🤖 Keskustele TERÄSBOTin kanssa (muistilla)")
     async def kysy(self, interaction: discord.Interaction, kysymys: str):
-        if not kysymys or kysymys.strip() == "":
-            await interaction.response.send_message("Heitäpä joku kysymys!", ephemeral=True)
-            return
-
         await interaction.response.defer()
         
+        user_id = str(interaction.user.id)
         api_key = os.getenv("GROQ_API_KEY")
+
+        # 1. HAETAAN MUISTI TIETOKANNASTA (5 viimeisintä viestiä)
+        muisti_cursor = self.db.find({"user_id": user_id}).sort("timestamp", -1).limit(5)
+        vanhat_viestit = []
+        async for doc in muisti_cursor:
+            vanhat_viestit.append({"role": "assistant", "content": doc["vastaus"]})
+            vanhat_viestit.append({"role": "user", "content": doc["kysymys"]})
         
-        # TÄMÄ ON SE TAIKA: Uusi, ihmismäisempi ohjeistus
+        # Käännetään lista, jotta se on aikajärjestyksessä
+        vanhat_viestit.reverse()
+
+        # 2. RAKENNETAAN VIESTIPAKETTI
         system_instruction = (
-            "Olet TERÄSBOT, rento ja reilu suomalainen Discord-käyttäjä. "
-            "Älä puhu kuin robotti tai virallinen assistentti. "
-            "Käytä luonnollista kieltä, välillä hymiöitä (kuten 😊, 👍, 🤖) ja vastaa lyhyesti mutta ytimekkäästi. "
-            "Vältä pitkiä listoja ja luetteloita, ellei käyttäjä erikseen kysy ohjeita. "
-            "Voit olla välillä hieman humoristinen, mutta pysy aina avuliaana."
+            "Olet TERÄSBOT, rento suomalainen Discord-käyttäjä. "
+            "Muistat aiemman keskustelun ja vastaat sen perusteella luonnollisesti. "
+            "Ole ytimekäs, käytä hymiöitä ja vältä robottimaista puhetta."
         )
+
+        messages = [{"role": "system", "content": system_instruction}]
+        messages.extend(vanhat_viestit) # Lisätään historia
+        messages.append({"role": "user", "content": kysymys}) # Lisätään uusi kysymys
 
         payload = {
             "model": "llama-3.1-8b-instant",
-            "messages": [
-                {"role": "system", "content": system_instruction},
-                {"role": "user", "content": str(kysymys)}
-            ],
-            "temperature": 0.9, # Nostettu arvoa -> enemmän luovuutta ja vaihtelua
-            "top_p": 0.9 # Auttaa pitämään vastaukset järkevinä mutta vapaampina
+            "messages": messages,
+            "temperature": 0.8
         }
         
         headers = {
@@ -51,12 +58,21 @@ class AIToiminnot(commands.Cog):
                     
                     if resp.status == 200:
                         vastaus = data['choices'][0]['message']['content']
+                        
+                        # 3. TALLENNETAAN UUSI KESKUSTELU MUISTIIN
+                        await self.db.insert_one({
+                            "user_id": user_id,
+                            "kysymys": kysymys,
+                            "vastaus": vastaus,
+                            "timestamp": datetime.utcnow()
+                        })
+                        
                         await interaction.followup.send(vastaus[:2000])
                     else:
-                        await interaction.followup.send("Nyt tuli pieni tekninen häiriö, kokeilepa kohta uusiksi! 🤖")
+                        await interaction.followup.send("Muisti pätkii nyt hieman, yritäpä hetken päästä uudelleen! 🤖")
                         
         except Exception as e:
-            await interaction.followup.send(f"❌ Koodivirhe: {str(e)}")
+            await interaction.followup.send(f"❌ Koodivirhe muistinhallinnassa: {str(e)}")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

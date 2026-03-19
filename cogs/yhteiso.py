@@ -48,13 +48,11 @@ class RaporttiModal(discord.ui.Modal, title="🚨 Lähetä raportti ylläpidolle
         return "AI-analyysi ei onnistunut."
 
     async def on_submit(self, interaction: discord.Interaction):
-        # Defer ephemeral=True, koska AI-haku saattaa kestää yli 3 sekuntia
         await interaction.response.defer(ephemeral=True)
         
         raportti_teksti = self.asia.value
         ai_arvio = await self.hae_ai_prioriteetti(raportti_teksti)
 
-        # Rakennetaan näyttävä embed ylläpidolle
         embed = discord.Embed(
             title="🚨 Uusi ylläpitoraportti",
             description=f"**Kuvaus:**\n{raportti_teksti}",
@@ -65,8 +63,6 @@ class RaporttiModal(discord.ui.Modal, title="🚨 Lähetä raportti ylläpidolle
         embed.set_author(name=interaction.user.display_name, icon_url=interaction.user.display_avatar.url)
         embed.add_field(name="Lähettäjä", value=f"{interaction.user.mention}\nID: `{interaction.user.id}`", inline=True)
         embed.add_field(name="Kanava", value=interaction.channel.mention if interaction.channel else "Yksityisviesti", inline=True)
-        
-        # Lisätään AI-priorisointi
         embed.add_field(name="🤖 AI-arvio & Prioriteetti", value=ai_arvio, inline=False)
         embed.set_footer(text="TeräsBot — Valvontajärjestelmä")
 
@@ -92,4 +88,18 @@ class Yhteiso(commands.Cog):
         await interaction.response.send_message(f"✅ Raportointijärjestelmä aktivoitu kanavalle {kanava.mention}.", ephemeral=True)
 
     @app_commands.command(name="raportoi", description="Ilmoita sääntörikkomuksesta tai ongelmasta ylläpidolle")
-    async def raportoi(self,
+    async def raportoi(self, interaction: discord.Interaction):
+        config = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
+        log_id = config.get("report_log_channel") if config else None
+        
+        if not log_id:
+            return await interaction.response.send_message("❌ Raportointikanavaa ei ole asetettu.", ephemeral=True)
+
+        channel = interaction.guild.get_channel(int(log_id))
+        if not channel:
+            return await interaction.response.send_message("❌ Lokikanavaa ei löydy.", ephemeral=True)
+
+        await interaction.response.send_modal(RaporttiModal(self.bot, channel))
+
+async def setup(bot):
+    await bot.add_cog(Yhteiso(bot))

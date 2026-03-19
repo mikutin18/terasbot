@@ -3,6 +3,7 @@ from discord import app_commands
 from discord.ext import commands
 import sys
 import os
+import asyncio
 
 class Admin(commands.Cog):
     def __init__(self, bot):
@@ -14,8 +15,10 @@ class Admin(commands.Cog):
         """Käsinsynkronointi, jos uudet komennot eivät näy heti."""
         await interaction.response.defer(ephemeral=True)
         try:
+            # Synkronoi globaalisti
             synced = await self.bot.tree.sync()
-            await interaction.followup.send(f"✅ Synkronoitu **{len(synced)}** komentoa onnistuneesti!")
+            await interaction.followup.send(f"✅ Synkronoitu **{len(synced)}** komentoa onnistuneesti! (Voi kestää hetken päivittyä kaikille).")
+            print(f"DEBUG: Manuaalinen synkronointi suoritettu: {len(synced)} komentoa.")
         except Exception as e:
             await interaction.followup.send(f"❌ Synkronointivirhe: `{e}`")
 
@@ -25,18 +28,22 @@ class Admin(commands.Cog):
         """Varmistaa, että AI-muisti ja asetukset pystyvät tallentumaan."""
         await interaction.response.defer(ephemeral=True)
         try:
-            # Käytetään main.py:ssä luotua clientia
+            # Käytetään main.py:ssä luotua clientia pingaukseen
             await self.bot.mongo_client.admin.command('ping')
-            await interaction.followup.send("✅ MongoDB-yhteys: **OK!** Tietokanta vastaa.")
+            await interaction.followup.send("✅ **MongoDB-yhteys: OK!** Tietokanta vastaa ja on valmis tallentamaan dataa.")
         except Exception as e:
-            await interaction.followup.send(f"❌ MongoDB-yhteysvirhe: `{e}`")
+            await interaction.followup.send(f"❌ **MongoDB-yhteysvirhe:** `{e}`\nTarkista MONGODB_URI ja IP-oikeudet.")
 
-    @app_commands.command(name="restart", description="🔌 Käynnistä botti uudelleen (Railway)")
+    @app_commands.command(name="restart", description="🔌 Käynnistä botti uudelleen")
     @app_commands.checks.has_permissions(administrator=True)
     async def restart(self, interaction: discord.Interaction):
-        """Käynnistää prosessin uudelleen. Railway poimii tämän ja käynnistää säiliön uusiksi."""
-        await interaction.response.send_message("🔄 Käynnistetään TERÄSBOT uudelleen... Hetki pieni.")
-        # Tämä sulkee nykyisen prosessin ja Python käynnistää sen uudelleen samoilla argumenteilla
+        """Sulkee ja käynnistää prosessin uudelleen. Toimii erinomaisesti Railwaylla."""
+        await interaction.response.send_message("🔄 **TeräsBot käynnistyy uudelleen...** Tämä kestää noin 5-10 sekuntia.")
+        
+        # Pieni viive, jotta Discord ehtii rekisteröidä viestin lähetyksen
+        await asyncio.sleep(2)
+        
+        print("INFO: Käyttäjä pyysi restarttia. Käynnistetään prosessi uudelleen...")
         os.execv(sys.executable, ['python'] + sys.argv)
 
 async def setup(bot):

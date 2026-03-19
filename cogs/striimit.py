@@ -11,8 +11,9 @@ class Striimit(commands.Cog):
         self.bot = bot
         self.client_id = os.getenv("TWITCH_CLIENT_ID")
         self.client_secret = os.getenv("TWITCH_CLIENT_SECRET")
+        self.groq_key = os.getenv("GROQ_API_KEY")
         self.access_token = None
-        self.sent_notifications = {} # Muisti livenä olevista: {f"{guild_id}:{user}": {"id": stream_id}}
+        self.sent_notifications = {} # {f"{guild_id}:{user}": {"id": stream_id}}
         self.twitch_loop.start()
 
     def cog_unload(self):
@@ -33,26 +34,42 @@ class Striimit(commands.Cog):
                         res_json = await resp.json()
                         self.access_token = res_json.get("access_token")
                         print("🔑 Twitch: Uusi access token haettu.")
+                        return True
         except Exception as e:
-            print(f"❌ Twitch: Virhe tokenin haussa: {e}")
+            print(f"❌ Twitch Token Virhe: {e}")
+        return False
 
     async def generoi_hype(self, nimi, peli):
-        """Käyttää Geminiä luomaan innostavan ilmoitustekstin."""
-        if hasattr(self.bot, 'ai') and self.bot.ai:
-            try:
-                prompt = f"Kirjoita lyhyt, innostava ja hauska Discord-ilmoitus (max 1 lause), jossa kerrotaan että {nimi} on livenä pelaamassa peliä {peli}. Käytä emojeita."
-                response = self.bot.ai.models.generate_content(model="gemini-2.0-flash", contents=prompt)
-                return response.text.strip()
-            except:
-                pass
+        """Käyttää Groq/Llamaa luomaan innostavan ilmoitustekstin."""
+        if not self.groq_key:
+            return f"🔥 **{nimi}** on nyt livenä pelaamassa peliä **{peli}**!"
+
+        prompt = f"Kirjoita yksi lyhyt, innostava ja hauska Discord-ilmoitus, jossa kerrotaan että {nimi} on livenä pelaamassa peliä {peli}. Käytä emojeita!"
+        headers = {"Authorization": f"Bearer {self.groq_key.strip()}"}
+        payload = {
+            "model": "llama-3.1-8b-instant",
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.8
+        }
+
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.post("https://api.groq.com/openai/v1/chat/completions", json=payload, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        return data['choices'][0]['message']['content'].strip()
+        except:
+            pass
         return f"🔥 **{nimi}** on nyt livenä! Tule mukaan katsomaan!"
 
     @tasks.loop(minutes=3)
     async def twitch_loop(self):
         await self.bot.wait_until_ready()
         if not self.client_id or not self.client_secret: return
-        if not self.access_token: await self.get_access_token()
-        if not hasattr(self.bot, 'config_col'): return
+        
+        if not self.access_token:
+            success = await self.get_access_token()
+            if not success: return
 
         # Haetaan kaikki palvelimet, joilla on Twitch-listoja
         cursor = self.bot.config_col.find({"twitch_users": {"$exists": True, "$not": {"$size": 0}}})
@@ -72,7 +89,7 @@ class Striimit(commands.Cog):
                     "Authorization": f"Bearer {self.access_token}"
                 }
                 
-                # Rakennetaan haku (max 100 käyttäjää kerralla)
+                # Rakennetaan haku (Twitch tukee useita user_login parametreja)
                 query = "&user_login=".join(users)
                 api_url = f"https://api.twitch.tv/helix/streams?user_login={query}"
 
@@ -91,7 +108,7 @@ class Striimit(commands.Cog):
                             
                             if user_low in active_streams:
                                 s = active_streams[user_low]
-                                # Lähetetään jos ei ole jo ilmoitettu TÄSTÄ striimistä
+                                # Ilmoitetaan vain jos striimi on uusi
                                 if key not in self.sent_notifications or self.sent_notifications[key]['id'] != s['id']:
                                     
                                     hype_text = await self.generoi_hype(s['user_name'], s['game_name'])
@@ -100,13 +117,13 @@ class Striimit(commands.Cog):
                                         title=s['title'],
                                         url=f"https://twitch.tv/{user_low}",
                                         color=0x6441a5,
-                                        timestamp=datetime.datetime.now()
+                                        timestamp=discord.utils.utcnow()
                                     )
                                     embed.set_author(name=f"{s['user_name']} on livenä!", icon_url="https://pngimg.com/uploads/twitch/twitch_PNG27.png")
                                     embed.add_field(name="Peli", value=s['game_name'] or "Ei määritetty", inline=True)
                                     embed.add_field(name="Katsojat", value=f"👤 {s['viewer_count']}", inline=True)
                                     
-                                    # Thumbnail päivityksellä (estää Discord-välimuistin näyttämästä vanhaa kuvaa)
+                                    # Thumbnail päivityksellä
                                     thumb = s['thumbnail_url'].replace("{width}", "1280").replace("{height}", "720")
                                     embed.set_image(url=f"{thumb}?t={int(datetime.datetime.now().timestamp())}")
                                     
@@ -117,9 +134,7 @@ class Striimit(commands.Cog):
                                 # Striimi loppunut, poistetaan muistista
                                 self.sent_notifications.pop(key)
 
-    # --- KOMENNOT ---
-
-    @app_commands.command(name="twitch_kanava", description="Aseta kanava johon striimi-ilmoitukset tulevat")
+    @app_commands.command(name="twitch_kanava", description="Aseta kanava striimi-ilmoituksille")
     @app_commands.checks.has_permissions(administrator=True)
     async def set_twitch_channel(self, interaction: discord.Interaction, kanava: discord.TextChannel):
         await self.bot.config_col.update_one(
@@ -132,13 +147,13 @@ class Striimit(commands.Cog):
     @app_commands.command(name="twitch_lisaa", description="Lisää Twitch-käyttäjä seurantalistalle")
     @app_commands.checks.has_permissions(administrator=True)
     async def add_twitch_user(self, interaction: discord.Interaction, kayttaja: str):
-        kayttaja = kayttaja.lower().replace(" ", "")
+        kayttaja = kayttaja.lower().strip()
         await self.bot.config_col.update_one(
             {"guild_id": interaction.guild.id},
             {"$addToSet": {"twitch_users": kayttaja}},
             upsert=True
         )
-        await interaction.response.send_message(f"✅ Lisätty **{kayttaja}** seurattaviin striimaajiin!", ephemeral=True)
+        await interaction.response.send_message(f"✅ Lisätty **{kayttaja}** seurattaviin!", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Striimit(bot))

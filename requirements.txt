@@ -1,12 +1,25 @@
+# Discord-bottiydin
 discord.py
+
+# Tietokanta (MongoDB)
 motor
+dnspython
+
+# Ympäristömuuttujat (.env)
 python-dotenv
+
+# AI-integraatiot
 google-generativeai==0.8.3
 aiohttp
+
+# Kuvankäsittely (Vankila & Wanted -komennot)
+Pillow
+
+# Järjestelmä ja Aika
 pytz
 psutil
-Pillow
+certifi
+
+# Musiikki ja Audio (Musiikkibotti-ominaisuudet)
 PyNaCl
 yt-dlp
-# Lisätään certifi varmistamaan SSL-yhteydet (tärkeä AI-kutsun kannalta)
-certifi

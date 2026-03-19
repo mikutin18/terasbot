@@ -3,7 +3,6 @@ from discord import app_commands
 from discord.ext import commands
 import aiohttp
 import os
-import json
 
 class AIToiminnot(commands.Cog):
     def __init__(self, bot):
@@ -17,7 +16,7 @@ class AIToiminnot(commands.Cog):
 
         url = "https://api.groq.com/openai/v1/chat/completions"
         headers = {
-            "Authorization": f"Bearer {self.groq_api_key}",
+            "Authorization": f"Bearer {self.groq_api_key.strip()}",
             "Content-Type": "application/json"
         }
         payload = {
@@ -44,49 +43,50 @@ class AIToiminnot(commands.Cog):
         embed = discord.Embed(title="TeräsBot AI", description=vastaus, color=discord.Color.blue())
         await interaction.followup.send(embed=embed)
 
-    @app_commands.command(name="aseta_raportit", description="Aseta kanava AI-analysoiduille raporteille")
+    @app_commands.command(name="aseta_ai_raportit", description="Määritä kanava AI-analysoiduille raporteille")
     @app_commands.checks.has_permissions(administrator=True)
     async def aseta_raportit(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        if not self.bot.db:
-            return await interaction.response.send_message("❌ Tietokanta ei ole valmis.", ephemeral=True)
+        """Asettaa raportointikanavan tietokantaan."""
+        if not self.bot.config_col:
+            return await interaction.response.send_message("❌ Tietokantayhteys ei ole valmis.", ephemeral=True)
 
         await self.bot.config_col.update_one(
             {"guild_id": interaction.guild.id},
             {"$set": {"report_channel_id": kanava.id}},
             upsert=True
         )
-        await interaction.response.send_message(f"✅ Raportit ohjattu kanavalle {kanava.mention}", ephemeral=True)
+        await interaction.response.send_message(f"✅ AI-raportit ohjattu kanavalle {kanava.mention}", ephemeral=True)
 
     @app_commands.command(name="raportoi", description="Raportoi sääntörikkomus AI-analyysia varten")
     async def raportoi(self, interaction: discord.Interaction, kayttaja: discord.Member, syy: str):
+        """Luo raportin ja pyytää AI:lta arvion kiireellisyydestä."""
         await interaction.response.defer(ephemeral=True)
         
-        # TURVATARKISTUS: Onko tietokanta ja config olemassa?
-        if not self.bot.db:
+        if not self.bot.config_col:
             return await interaction.followup.send("❌ Tietokanta ei ole valmis.")
 
         config = await self.bot.config_col.find_one({"guild_id": interaction.guild.id})
         
-        # TÄMÄ KORJAA 'NoneType' VIRHEEN
+        # Tarkistetaan onko kanava asetettu
         if not config or "report_channel_id" not in config:
-            return await interaction.followup.send("❌ Ylläpito ei ole vielä asettanut raportointikanavaa komennolla `/aseta_raportit`.")
+            return await interaction.followup.send("❌ Raportointikanavaa ei ole asetettu. Käytä `/aseta_ai_raportit`.")
 
         raportti_kanava = self.bot.get_channel(config["report_channel_id"])
         if not raportti_kanava:
-            return await interaction.followup.send("❌ Raportointikanavaa ei löydy. Pyydä ylläpitoa asettamaan se uudelleen.")
+            return await interaction.followup.send("❌ Raportointikanavaa ei löydy palvelimelta.")
 
-        # AI-analyysi raportille
-        prompt = f"Analysoi seuraava Discord-raportti: Käyttäjä {kayttaja.name} raportoitu syystä: '{syy}'. Arvioi kiireellisyys asteikolla 1-5 ja anna lyhyt suositus ylläpidolle."
+        # AI-analyysi
+        prompt = f"Analysoi Discord-raportti: Käyttäjä {kayttaja.name} raportoitu syystä: '{syy}'. Arvioi kiireellisyys 1-5 ja anna suositus."
         analyysi = await self.hanki_ai_vastaus(prompt)
 
-        embed = discord.Embed(title="Uusi Raportti (AI Analysoitu)", color=discord.Color.red())
-        embed.add_field(name="Raportoitu", value=kayttaja.mention, inline=True)
+        embed = discord.Embed(title="🚨 Uusi AI-analysoitu raportti", color=discord.Color.red())
+        embed.add_field(name="Kohde", value=kayttaja.mention, inline=True)
         embed.add_field(name="Ilmoittaja", value=interaction.user.mention, inline=True)
-        embed.add_field(name="Alkuperäinen syy", value=syy, inline=False)
-        embed.add_field(name="AI-analyysi & Kiireellisyys", value=analyysi, inline=False)
+        embed.add_field(name="Syy", value=syy, inline=False)
+        embed.add_field(name="AI Arvio", value=analyysi, inline=False)
 
         await raportti_kanava.send(embed=embed)
-        await interaction.followup.send("✅ Raportti lähetetty ja analysoitu ylläpitoa varten.")
+        await interaction.followup.send("✅ Raportti lähetetty ylläpidolle.")
 
 async def setup(bot):
     await bot.add_cog(AIToiminnot(bot))

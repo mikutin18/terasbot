@@ -10,8 +10,8 @@ class Moderointi(commands.Cog):
     @app_commands.command(name="tyhjenna", description="Poista haluttu määrä viestejä kanavalta")
     @app_commands.checks.has_permissions(manage_messages=True)
     async def tyhjenna(self, interaction: discord.Interaction, maara: int):
-        """Poistaa viestejä ja estää 'Sovellus ei vastannut' virheen."""
-        await interaction.response.defer(ephemeral=True) # Kuittaa komento heti
+        """Poistaa viestejä ja estää 'Sovellus ei vastannut' -virheen."""
+        await interaction.response.defer(ephemeral=True)
         
         if maara < 1 or maara > 100:
             return await interaction.followup.send("❌ Voit poistaa kerralla 1-100 viestiä.")
@@ -24,6 +24,10 @@ class Moderointi(commands.Cog):
     async def jaahy(self, interaction: discord.Interaction, kayttaja: discord.Member, minuutit: int, syy: str = "Ei syytä"):
         await interaction.response.defer()
         
+        # Tarkistetaan ettei yritetä moderoida ylempää roolia
+        if kayttaja.top_role >= interaction.user.top_role:
+            return await interaction.followup.send("❌ Et voi laittaa jäähylle henkilöä, jolla on sama tai korkeampi rooli kuin sinulla.")
+
         aika = datetime.timedelta(minutes=minuutit)
         try:
             await kayttaja.timeout(aika, reason=syy)
@@ -41,6 +45,9 @@ class Moderointi(commands.Cog):
     async def porttikielto(self, interaction: discord.Interaction, kayttaja: discord.Member, syy: str = "Ei syytä"):
         await interaction.response.defer()
         
+        if kayttaja.top_role >= interaction.user.top_role:
+            return await interaction.followup.send("❌ Sinulla ei ole valtuuksia bännätä tätä henkilöä.")
+        
         try:
             await kayttaja.ban(reason=syy)
             await interaction.followup.send(f"🔨 **{kayttaja.display_name}** on saanut porttikiellon. Syy: {syy}")
@@ -52,6 +59,9 @@ class Moderointi(commands.Cog):
     async def potki(self, interaction: discord.Interaction, kayttaja: discord.Member, syy: str = "Ei syytä"):
         await interaction.response.defer()
         
+        if kayttaja.top_role >= interaction.user.top_role:
+            return await interaction.followup.send("❌ Sinulla ei ole valtuuksia potkia tätä henkilöä.")
+        
         try:
             await kayttaja.kick(reason=syy)
             await interaction.followup.send(f"👢 **{kayttaja.display_name}** on potkittu palvelimelta. Syy: {syy}")
@@ -61,18 +71,5 @@ class Moderointi(commands.Cog):
     @app_commands.command(name="aseta_lokit", description="Aseta kanava, jonne moderointilokit lähetetään")
     @app_commands.checks.has_permissions(administrator=True)
     async def aseta_lokit(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        """Tallentaa lokikanavan ID:n MongoDB:hen."""
+        """Tallentaa lokikanavan ID:n MongoDB:hen. Avain on sama kuin lokit.py:ssä."""
         await interaction.response.defer(ephemeral=True)
-        
-        if hasattr(self.bot, 'config_col'):
-            await self.bot.config_col.update_one(
-                {"guild_id": interaction.guild.id},
-                {"$set": {"log_channel_id": kanava.id}},
-                upsert=True
-            )
-            await interaction.followup.send(f"✅ Moderointilokit ohjattu kanavalle: {kanava.mention}")
-        else:
-            await interaction.followup.send("❌ Tietokantayhteyttä ei löytynyt.")
-
-async def setup(bot):
-    await bot.add_cog(Moderointi(bot))

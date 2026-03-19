@@ -8,40 +8,52 @@ class Saa(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.api_key = os.getenv("OPENWEATHER_API_KEY")
+        self.groq_key = os.getenv("GROQ_API_KEY") # Uusi muuttuja Groqia varten
+        self.groq_url = "https://api.groq.com/openai/v1/chat/completions"
 
-    async def hae_ai_kommentti(self, kaupunki, temp, kuvaus):
-        """Pyytää Geminiltä hauskan sääraportin."""
-        if hasattr(self.bot, 'ai') and self.bot.ai:
-            try:
-                prompt = (f"Toimi sääprofeettana. Kaupunki: {kaupunki}, lämpötila: {temp}°C, kuvaus: {kuvaus}. "
-                          f"Kirjoita yksi lyhyt, ytimekäs ja hauska suomenkielinen kommentti säästä ja "
-                          f"mitä kannattaisi laittaa päälle. Käytä emojeita.")
-                
-                response = self.bot.ai.models.generate_content(
-                    model=self.bot.ai_malli, 
-                    contents=prompt
-                )
-                return response.text.strip()
-            except:
-                pass
-        return "Sää on mitä on, katso ikkunasta ulos. ¯\\_(ツ)_/¯"
+    async def hae_ai_kommentti(self, kaupunki, temp, kuvaus, tuntuu, tuuli):
+        """Pyytää Groqilta hauskan sääraportin ja pukeutumisvinkin."""
+        if not self.groq_key:
+            return "Sää on mitä on, katso ikkunasta ulos. ¯\\_(ツ)_/¯"
+
+        try:
+            prompt = (f"Toimi sääprofeettana. Kaupunki: {kaupunki}, lämpötila: {temp}°C, "
+                      f"tuntuu kuin: {tuntuu}°C, kuvaus: {kuvaus}, tuuli: {tuuli} m/s. "
+                      f"Kirjoita yksi erittäin lyhyt, rento ja hauska suomenkielinen kommentti "
+                      f"pukeutumisesta. Käytä emojeita.")
+            
+            payload = {
+                "model": "llama-3.1-8b-instant",
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.8
+            }
+            headers = {"Authorization": f"Bearer {self.groq_key.strip()}"}
+
+            async with aiohttp.ClientSession() as session:
+                async with session.post(self.groq_url, json=payload, headers=headers) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        return data['choices'][0]['message']['content'].strip()
+        except Exception as e:
+            print(f"DEBUG AI SÄÄ VIRHE: {e}")
+        
+        return "Pue jotain päälle, ettet jäädy! ❄️"
 
     @app_commands.command(name="sää", description="Tarkista sää ja AI:n pukeutumisneuvot")
     async def saa(self, interaction: discord.Interaction, paikkakunta: str):
         await interaction.response.defer()
 
         if not self.api_key:
-            return await interaction.followup.send("❌ OpenWeather API-avain puuttuu muuttujista!")
+            return await interaction.followup.send("❌ OpenWeather API-avain puuttuu!")
 
         url = f"http://api.openweathermap.org/data/2.5/weather?q={paikkakunta}&appid={self.api_key}&units=metric&lang=fi"
 
         async with aiohttp.ClientSession() as session:
             async with session.get(url) as resp:
                 if resp.status != 200:
-                    return await interaction.followup.send(f"❌ Paikkakuntaa '{paikkakunta}' osattu hakea. Tarkista kirjoitusasu.")
+                    return await interaction.followup.send(f"❌ Paikkakuntaa '{paikkakunta}' ei löytynyt.")
                 
                 data = await resp.json()
-                
                 nimi = data['name']
                 temp = round(data['main']['temp'], 1)
                 tuntuu = round(data['main']['feels_like'], 1)
@@ -49,8 +61,8 @@ class Saa(commands.Cog):
                 ikoni = data['weather'][0]['icon']
                 tuuli = data['wind']['speed']
 
-                # Haetaan Geminin analyysi
-                ai_vastaus = await self.hae_ai_kommentti(nimi, temp, kuvaus)
+                # Haetaan Groqin analyysi (välitetään enemmän tietoa parempaa vinkkiä varten)
+                ai_vastaus = await self.hae_ai_kommentti(nimi, temp, kuvaus, tuntuu, tuuli)
 
                 embed = discord.Embed(
                     title=f"Sää: {nimi}",

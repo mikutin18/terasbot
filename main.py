@@ -11,7 +11,7 @@ class TerasBot(commands.Bot):
             intents=discord.Intents.all()
         )
         self.db = None
-        self.config_col = None
+        self.db_client = None
 
     async def setup_hook(self):
         # 🗄️ TIETOKANTAYHTEYS
@@ -23,8 +23,7 @@ class TerasBot(commands.Bot):
                 self.db_client = motor.motor_asyncio.AsyncIOMotorClient(uri)
                 
                 # HAETAAN TIETOKANTA:
-                # Jos URL:n lopussa on nimi (esim. /nimi), käytetään sitä.
-                # Jos ei ole, pakotetaan nimeksi 'terasbot_db'.
+                # Yritetään hakea URL:n mukainen kanta, muuten käytetään 'terasbot_db'
                 try:
                     self.db = self.db_client.get_default_database()
                 except:
@@ -33,7 +32,6 @@ class TerasBot(commands.Bot):
                 if self.db is None:
                     self.db = self.db_client["terasbot_db"]
                 
-                self.config_col = self.db["config"]
                 print(f"🗄️ MongoDB yhteys luotu: {self.db.name}")
             except Exception as e:
                 print(f"❌ Kriittinen virhe tietokantayhteydessä: {e}")
@@ -41,24 +39,42 @@ class TerasBot(commands.Bot):
             print("⚠️ VAROITUS: MONGODB_URL-muuttujaa ei löytynyt!")
 
         # 📦 LADATAAN COGIT
-        for filename in os.listdir('./cogs'):
-            if filename.endswith('.py'):
-                try:
-                    await self.load_extension(f'cogs.{filename[:-3]}')
-                    print(f"📦 Ladattu: {filename}")
-                except Exception as e:
-                    print(f"❌ Virhe ladattaessa {filename}: {e}")
+        # Varmistetaan että cogs-kansio on olemassa
+        if os.path.exists('./cogs'):
+            for filename in os.listdir('./cogs'):
+                if filename.endswith('.py') and not filename.startswith('__'):
+                    try:
+                        await self.load_extension(f'cogs.{filename[:-3]}')
+                        print(f"📦 Ladattu: {filename}")
+                    except Exception as e:
+                        print(f"❌ Virhe ladattaessa {filename}: {e}")
+        else:
+            print("⚠️ VAROITUS: 'cogs'-kansiota ei löytynyt!")
 
-        # 🔄 SYNKRONOINTI
-        await self.tree.sync()
-        print("✅ Slash-komennot synkronoitu!")
+        # 🔄 SLASH-KOMENTOJEN SYNKRONOINTI
+        # Tämä varmistaa että /setup ja /backup_nyt näkyvät Discordissa
+        try:
+            synced = await self.tree.sync()
+            print(f"✅ Synkronoitu {len(synced)} slash-komentoa!")
+        except Exception as e:
+            print(f"❌ Virhe synkronoinnissa: {e}")
+
+    async def on_ready(self):
+        print(f"🚀 Kirjauduttu sisään: {self.user.name} ({self.user.id})")
+        print("--- TeräsBot on valmis palvelukseen ---")
 
 bot = TerasBot()
 
 async def main():
     async with bot:
         token = os.getenv("DISCORD_TOKEN")
+        if not token:
+            print("❌ VIRHE: DISCORD_TOKEN puuttuu ympäristömuuttujista!")
+            return
         await bot.start(token)
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("👋 Botti sammutettu manuaalisesti.")

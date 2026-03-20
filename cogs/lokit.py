@@ -8,30 +8,14 @@ class Lokit(commands.Cog):
         self.bot = bot
 
     async def get_log_channel(self, guild):
-        """Hakee lokikanavan ID:n MongoDB-tietokannasta."""
-        if not hasattr(self.bot, 'config_col') or self.bot.config_col is None:
-            return None
-            
-        conf = await self.bot.config_col.find_one({"guild_id": guild.id})
-        if conf and "modlog_channel_id" in conf:
-            return guild.get_channel(int(conf["modlog_channel_id"]))
+        """Hakee lokikanavan ID:n server_config-kokoelmasta."""
+        # Käytetään samaa kokoelmaa ja avainta kuin setup-paneelissa
+        conf = await self.bot.db["server_config"].find_one({"guild_id": guild.id})
+        
+        if conf and "log_channel" in conf:
+            channel_id = conf["log_channel"]
+            return guild.get_channel(int(channel_id))
         return None
-
-    # --- HALLINTAKOMENTO LOKIEN AKTIVOINTIIN ---
-
-    @app_commands.command(name="aseta_lokit", description="Määritä kanava, johon palvelimen lokitapahtumat lähetetään")
-    @app_commands.checks.has_permissions(administrator=True)
-    async def aseta_lokit(self, interaction: discord.Interaction, kanava: discord.TextChannel):
-        await interaction.response.defer(ephemeral=True)
-        try:
-            await self.bot.config_col.update_one(
-                {"guild_id": interaction.guild.id},
-                {"$set": {"modlog_channel_id": str(kanava.id)}},
-                upsert=True
-            )
-            await interaction.followup.send(f"✅ Lokit ohjattu onnistuneesti kanavalle: {kanava.mention}")
-        except Exception as e:
-            await interaction.followup.send(f"❌ Virhe asetusten tallennuksessa: {e}")
 
     # --- VIESTILOKIT ---
 
@@ -49,7 +33,7 @@ class Lokit(commands.Cog):
             embed.add_field(name="Lähettäjä", value=message.author.mention)
             embed.add_field(name="Kanava", value=message.channel.mention)
             
-            content = message.content if message.content else "*Ei tekstiä tai viesti liian vanha välimuistiin.*"
+            content = message.content if message.content else "*Ei tekstiä (esim. pelkkä kuva tai vanha viesti)*"
             embed.add_field(name="Sisältö", value=content[:1024], inline=False)
             
             await channel.send(embed=embed)
@@ -84,7 +68,6 @@ class Lokit(commands.Cog):
                 color=discord.Color.green(), 
                 timestamp=datetime.now(timezone.utc)
             )
-            embed.add_field(name="Käyttäjätunnus", value=str(member))
             embed.add_field(name="Tunnus (ID)", value=member.id)
             embed.set_thumbnail(url=member.display_avatar.url)
             await channel.send(embed=embed)

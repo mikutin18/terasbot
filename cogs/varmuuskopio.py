@@ -1,5 +1,6 @@
 import discord
 from discord.ext import commands, tasks
+from discord import app_commands
 import json
 import io
 import datetime
@@ -7,7 +8,7 @@ import datetime
 class Varmuuskopio(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        # Käynnistetään looppi
+        # Käynnistetään automaattinen silmukka
         self.backup_loop.start()
 
     def cog_unload(self):
@@ -15,17 +16,19 @@ class Varmuuskopio(commands.Cog):
 
     @tasks.loop(hours=24)
     async def backup_loop(self):
-        """Luo varmuuskopion käyttämällä botin valmista pilviyhteyttä."""
-        # Odotetaan että botti on kirjautunut sisään
+        """Luo varmuuskopion automaattisesti taustalla."""
         await self.bot.wait_until_ready()
         
-        # TÄRKEÄÄ: Jos tietokantaa ei ole vielä alustettu main.py:ssä, odotetaan
         if not hasattr(self.bot, "db") or self.bot.db is None:
             return
 
+        # Kutsutaan varsinaista varmuuskopiointilogiikkaa
+        await self.suorita_varmuuskopiointi()
+
+    async def suorita_varmuuskopiointi(self, kohde=None):
+        """Varsinainen logiikka joka hakee datan ja lähettää sen."""
         try:
             full_backup = {}
-            # Haetaan listaus kokoelmista
             collections = await self.bot.db.list_collection_names()
             
             for coll_name in collections:
@@ -34,7 +37,6 @@ class Varmuuskopio(commands.Cog):
                 
                 cleaned_docs = []
                 for doc in documents:
-                    # Muutetaan MongoDB:n erikoistyypit merkkijonoiksi (JSON-yhteensopivuus)
                     if "_id" in doc:
                         doc["_id"] = str(doc["_id"])
                     
@@ -46,36 +48,50 @@ class Varmuuskopio(commands.Cog):
                 
                 full_backup[coll_name] = cleaned_docs
 
-            # Luodaan JSON-tiedosto muistiin
+            # Luodaan JSON-tiedosto
             json_data = json.dumps(full_backup, indent=4, ensure_ascii=False)
             file_buffer = io.BytesIO(json_data.encode("utf-8"))
             file_buffer.seek(0)
             
-            # Haetaan botin omistaja
-            app = await self.bot.application_info()
-            owner = app.owner
-            
-            if owner:
-                await owner.send(
-                    content=f"📦 **TeräsBot Varmuuskopio** — {datetime.date.today().strftime('%d.%m.%Y')}",
-                    file=discord.File(file_buffer, filename=f"terasbot_backup_{datetime.date.today()}.json")
+            pvm = datetime.date.today().strftime('%d.%m.%Y')
+            tiedostonimi = f"terasbot_backup_{datetime.date.today()}.json"
+            tiedosto = discord.File(file_buffer, filename=tiedostonimi)
+
+            # Jos kohdetta ei ole määritelty, lähetetään omistajalle
+            if kohde is None:
+                app = await self.bot.application_info()
+                kohde = app.owner
+
+            if kohde:
+                await kohde.send(
+                    content=f"📦 **TeräsBot Varmuuskopio** — {pvm}",
+                    file=tiedosto
                 )
-                print(f"✅ Automaattinen varmuuskopio lähetetty omistajalle: {owner.name}")
+                print(f"✅ Varmuuskopio lähetetty: {kohde.name}")
+                return True
 
         except Exception as e:
-            # Tulostetaan virhe, mutta ei kaadeta koko bottia
             print(f"❌ Virhe varmuuskopioinnissa: {e}")
+            return False
 
-    @commands.command(name="backup_nyt")
-    async def manual_backup(self, ctx):
-        """Pikakomento varmuuskopion ottamiseen heti (vain kehittäjälle)."""
+    # TÄMÄ ON NYT SLASH-KOMENTO
+    @app_commands.command(name="backup_nyt", description="Luo ja lähettää varmuuskopion tietokannasta heti")
+    async def manual_backup(self, interaction: discord.Interaction):
+        """Pikakomento varmuuskopion ottamiseen heti."""
         app = await self.bot.application_info()
-        if ctx.author.id != app.owner.id:
-            return
         
-        await ctx.send("🔄 Luodaan varmuuskopiota pilvitietokannasta...")
-        await self.backup_loop()
-        await ctx.send("✅ Valmis! Tarkista yksityisviestisi.")
+        # Vain botin omistaja saa suorittaa tämän
+        if interaction.user.id != app.owner.id:
+            return await interaction.response.send_message("❌ Vain botin kehittäjä voi suorittaa tämän toiminnon.", ephemeral=True)
+        
+        await interaction.response.send_message("🔄 Luodaan varmuuskopiota pilvitietokannasta...", ephemeral=True)
+        
+        onnistui = await self.suorita_varmuuskopiointi(kohde=interaction.user)
+        
+        if onnistui:
+            await interaction.followup.send("✅ Valmis! Varmuuskopio on lähetetty yksityisviestilläsi.", ephemeral=True)
+        else:
+            await interaction.followup.send("❌ Varmuuskopiointi epäonnistui. Tarkista lokit.", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Varmuuskopio(bot))

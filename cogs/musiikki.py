@@ -2,111 +2,89 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 import yt_dlp
-import asyncio
+import typing
+from typing import Any, Dict, List, Optional, Tuple
 
-# Asetukset yt-dlp:lle
-YDL_OPTIONS = {
-    'format': 'bestaudio/best',
-    'noplaylist': True,
-    'quiet': True,
-    'no_warnings': True,
-    'default_search': 'ytsearch',
-    'source_address': '0.0.0.0', # Estää joitakin IPv6-ongelmia
-}
-
-FFMPEG_OPTIONS = {
-    'before_options': '-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5',
-    'options': '-vn',
-}
+FFMPEG_BEFORE_OPTIONS = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
+FFMPEG_OPTIONS_VAL = "-vn"
 
 class Musiikki(commands.Cog):
-    def __init__(self, bot):
+    def __init__(self, bot: commands.Bot):
         self.bot = bot
-        self.queues = {} # Palvelinkohtaiset jonot: {guild_id: [(url, title), ...]}
+        self.queues: Dict[int, List[Tuple[str, str]]] = {}
 
-    def check_queue(self, interaction, guild_id):
-        """Tarkistaa onko jonossa lisää biisejä ja soittaa ne."""
-        if guild_id in self.queues and self.queues[guild_id]:
-            next_song = self.queues[guild_id].pop(0)
-            url, title = next_song
-            
-            vc = interaction.guild.voice_client
-            if vc:
-                vc.play(discord.FFmpegPCMAudio(url, **FFMPEG_OPTIONS), 
-                        after=lambda e: self.check_queue(interaction, guild_id))
-                # Huom: interaction.followup ei välttämättä toimi tässä enää kauan jälkeenpäin
+    async def extract_song_info(self, query: str) -> Optional[Dict[str, Any]]:
+        def _extract() -> Any:
+            ydl_opts = {
+                'format': 'bestaudio/best',
+                'noplaylist': True,
+                'quiet': True,
+            }
+            with yt_dlp.YoutubeDL(typing.cast(Any, ydl_opts)) as ydl:
+                target = query if query.startswith(("http://", "https://")) else f"ytsearch:{query}"
+                return ydl.extract_info(target, download=False)
         
+        info = await self.bot.loop.run_in_executor(None, _extract)
+        if not info:
+            return None
+            
+        data = info.get('entries', [info])[0]
+        return typing.cast(Dict[str, Any], data)
+
+    async def async_play_next(self, guild_id: int, vc: discord.VoiceClient, channel: discord.TextChannel):
+        if not self.queues.get(guild_id):
+            return
+
+        query, title = self.queues[guild_id].pop(0)
+        try:
+            entry = await self.extract_song_info(query)
+            url = entry.get('url') if entry and isinstance(entry.get('url'), str) else None
+            
+            if url:
+                source = discord.FFmpegPCMAudio(
+                    source=url,
+                    before_options=FFMPEG_BEFORE_OPTIONS,
+                    options=FFMPEG_OPTIONS_VAL
+                )
+                vc.play(source, after=lambda e: self.bot.loop.create_task(self.async_play_next(guild_id, vc, channel)))
+                await channel.send(f"🎵 Nyt soi: **{title}**")
+        except Exception as e:
+            print(f"❌ Virhe jonossa: {e}")
+
     @app_commands.command(name="soita", description="Soita musiikkia YouTubesta")
     async def soita(self, interaction: discord.Interaction, hakusana: str):
+        if not interaction.guild or not isinstance(interaction.user, discord.Member):
+            return
+
         await interaction.response.defer()
         
-        # Tarkistetaan äänikanava
-        if not interaction.user.voice:
-            return await interaction.followup.send("❌ Sinun täytyy olla äänikanavalla!", ephemeral=True)
+        if not interaction.user.voice or not interaction.user.voice.channel:
+            return await interaction.followup.send("❌ Mene ääniyhteyteen ensin.", ephemeral=True)
         
         channel = interaction.user.voice.channel
-        
-        # Yhdistetään tai siirrytään
-        if interaction.guild.voice_client:
-            vc = interaction.guild.voice_client
-            if vc.channel != channel:
-                await vc.move_to(channel)
+        vc = interaction.guild.voice_client
+
+        if vc and isinstance(vc, discord.VoiceClient):
+            await vc.move_to(channel)
         else:
-            vc = await channel.connect()
+            vc = await channel.connect() # type: ignore
 
-        # Haetaan biisin tiedot
-        try:
-            with yt_dlp.YoutubeDL(YDL_OPTIONS) as ydl:
-                info = ydl.extract_info(f"ytsearch:{hakusana}", download=False)
-                if 'entries' in info and len(info['entries']) > 0:
-                    entry = info['entries'][0]
-                    url = entry['url']
-                    title = entry['title']
-                else:
-                    return await interaction.followup.send("❌ Mitään ei löytynyt.")
-        except Exception as e:
-            return await interaction.followup.send(f"❌ Virhe haussa: {e}")
-
-        # Soitetaan tai lisätään jonoon
-        guild_id = interaction.guild.id
-        if vc.is_playing() or vc.is_paused():
-            if guild_id not in self.queues:
-                self.queues[guild_id] = []
-            self.queues[guild_id].append((url, title))
-            await interaction.followup.send(f"➕ Lisätty jonoon: **{title}**")
-        else:
-            vc.play(discord.FFmpegPCMAudio(url, **FFMPEG_OPTIONS), 
-                    after=lambda e: self.check_queue(interaction, guild_id))
-            await interaction.followup.send(f"🎶 Soitetaan nyt: **{title}**")
-
-    @app_commands.command(name="pysayta", description="Pysäytä musiikki ja tyhjennä jono")
-    async def pysayta(self, interaction: discord.Interaction):
-        guild_id = interaction.guild.id
-        if guild_id in self.queues:
-            self.queues[guild_id] = []
+        entry = await self.extract_song_info(hakusana)
+        if not entry:
+            return await interaction.followup.send("❌ En löytänyt mitään.")
             
-        if interaction.guild.voice_client:
-            interaction.guild.voice_client.stop()
-            await interaction.response.send_message("⏹️ Musiikki pysäytetty ja jono tyhjennetty.")
-        else:
-            await interaction.response.send_message("❌ Botti ei ole äänikanavalla.", ephemeral=True)
+        guild_id = interaction.guild.id
+        title = entry.get('title', 'Tuntematon')
+        self.queues.setdefault(guild_id, []).append((entry.get('webpage_url', hakusana), title))
 
-    @app_commands.command(name="ohita", description="Ohita nykyinen biisi")
-    async def ohita(self, interaction: discord.Interaction):
-        if interaction.guild.voice_client and interaction.guild.voice_client.is_playing():
-            interaction.guild.voice_client.stop() # check_queue hoitaa loput 'after'-argumentin kautta
-            await interaction.response.send_message("⏭️ Biisi ohitettu.")
+        if not vc.is_playing():
+            text_ch = interaction.channel
+            if isinstance(text_ch, discord.TextChannel):
+                await self.async_play_next(guild_id, vc, text_ch)
+            else:
+                await interaction.followup.send(f"🎶 Lisätty jonoon: {title}")
         else:
-            await interaction.response.send_message("❌ Mitään ei ole soitossa.", ephemeral=True)
+            await interaction.followup.send(f"➕ Lisätty jonoon: {title}")
 
-    @app_commands.command(name="poistu", description="Botti poistuu äänikanavalta")
-    async def poistu(self, interaction: discord.Interaction):
-        if interaction.guild.voice_client:
-            await interaction.guild.voice_client.disconnect()
-            self.queues[interaction.guild.id] = []
-            await interaction.response.send_message("👋 Heippa!")
-        else:
-            await interaction.response.send_message("❌ En ole millään kanavalla.", ephemeral=True)
-
-async def setup(bot):
+async def setup(bot: commands.Bot):
     await bot.add_cog(Musiikki(bot))

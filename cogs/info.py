@@ -1,90 +1,91 @@
 import discord
 from discord import app_commands
 from discord.ext import commands
+import math
 import datetime
 
-# --- APUA-VALIKKO (Dropdown) ---
-class HelpSelect(discord.ui.Select):
-    def __init__(self, bot):
-        self.bot = bot
-        options = [
-            discord.SelectOption(label="Yleiset & Info", description="Botin tila ja perustiedot", emoji="ℹ️"),
-            discord.SelectOption(label="Moderointi", description="Työkalut ylläpidolle", emoji="🛡️"),
-            discord.SelectOption(label="Tekoäly & Viihde", description="AI-kysymykset ja hauskanpito", emoji="🤖"),
-            discord.SelectOption(label="Tiketit & Raportit", description="Tuki ja ilmoitukset", emoji="🎫"),
-            discord.SelectOption(label="Musiikki", description="Musiikkikomennot", emoji="🎵"),
-        ]
-        super().__init__(placeholder="Valitse kategoria tästä...", options=options)
-
-    async def callback(self, interaction: discord.Interaction):
-        # Määritetään sisällöt eri kategorioille
-        valinta = self.values[0]
-        embed = discord.Embed(title=f"Ohje: {valinta}", color=0x3498db)
-
-        if valinta == "Yleiset & Info":
-            embed.description = "`/status` - Tarkista botin tila\n`/ohje` - Avaa tämä valikko"
-        elif valinta == "Moderointi":
-            embed.description = "`/tyhjenna` - Poista viestejä\n`/jaahy` - Anna jäähyä\n`/porttikielto` - Bännää käyttäjä\n`/aseta_lokit` - Määritä lokikanava"
-        elif valinta == "Tekoäly & Viihde":
-            embed.description = "`/kysy` - Kysy AI:lta\n`/vitsi` - Kuule vitsi\n`/saa` - Sääennuste\n`/vankila` - Laita joku häkkiin\n`/wanted` - Etsintäkuulutus"
-        elif valinta == "Tiketit & Raportit":
-            embed.description = "`/tikettipaneeli` - Luo tikettinappi\n`/raportoi` - Lähetä raportti\n`/aseta_raportit` - Määritä raporttikanava"
-        elif valinta == "Musiikki":
-            embed.description = "`/soita` - Lisää kappale\n`/pysayta` - Lopeta musiikki\n`/jono` - Katso soittolista"
-
-        await interaction.response.edit_message(embed=embed)
-
-class HelpView(discord.ui.View):
-    def __init__(self, bot):
-        super().__init__(timeout=180)
-        self.add_item(HelpSelect(bot))
-
-# --- COG: INFO ---
 class Info(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.owner_id = 398595888953557002
 
-    @app_commands.command(name="status", description="📊 Tarkista järjestelmien tila")
-    async def status(self, interaction: discord.Interaction):
-        await interaction.response.defer()
-        
-        # MongoDB tarkistus
-        db_status = "✅ Yhdistetty" if hasattr(self.bot, 'config_col') else "❌ Katkos"
-        
-        # AI-tila (Groq/Gemini)
-        ai_status = "✅ Aktiivinen (Groq)" if os.getenv("GROQ_API_KEY") else "⚠️ Ei alustettu"
-        
-        ping = round(self.bot.latency * 1000)
-        
-        # Uptime
-        uptime = "Ei tiedossa"
-        if hasattr(self.bot, 'start_time'):
-            delta = datetime.datetime.now(datetime.timezone.utc) - self.bot.start_time
-            hours, remainder = divmod(int(delta.total_seconds()), 3600)
-            minutes, _ = divmod(remainder, 60)
-            uptime = f"{hours}h {minutes}m"
-
-        embed = discord.Embed(title="🤖 TeräsBot — Järjestelmäraportti", color=0x3498db)
-        embed.add_field(name="Viive", value=f"📡 {ping}ms", inline=True)
-        embed.add_field(name="Uptime", value=f"⏱️ {uptime}", inline=True)
-        embed.add_field(name="Ympäristö", value="🚀 Railway", inline=True)
-        embed.add_field(name="Järjestelmät", value=f"Tietokanta: {db_status}\nAI: {ai_status}", inline=False)
-        embed.set_thumbnail(url=self.bot.user.display_avatar.url)
-        
-        await interaction.followup.send(embed=embed)
-
-    @app_commands.command(name="apua", description="📖 Näytä interaktiivinen listaus komennoista")
-    async def help_command(self, interaction: discord.Interaction):
+    @app_commands.command(name="apua", description="Katso TerasBotin reaaliaikainen ohjekirja")
+    async def apua(self, interaction: discord.Interaction):
         embed = discord.Embed(
-            title="TeräsBot — Ohjekirja", 
-            description="Valitse alta kategoria nähdäksesi komennot. Kaikki komennot alkavat `/` merkillä.",
-            color=0x2ecc71
+            title="TerasBot Reaaliaikainen Ohjekirja", 
+            description="Tassa on automaattisesti paivittyva listaus kaikista botin aktiivisista komennoista.",
+            color=0x2b2d31
         )
-        embed.set_thumbnail(url=self.bot.user.display_avatar.url)
-        embed.set_footer(text="TeräsBot 2026 • Versio 3.0 (Interactive)")
 
-        await interaction.response.send_message(embed=embed, view=HelpView(self.bot))
+        komennot = sorted(self.bot.tree.get_commands(), key=lambda c: c.name)
+
+        if not komennot:
+            embed.add_field(name="Ei komentoja", value="Komentoja ei loytynyt.", inline=False)
+        else:
+            komento_teksti = ""
+            for cmd in komennot:
+                kuvaus = cmd.description if cmd.description else "Ei kuvausta."
+                komento_teksti += f"• **/{cmd.name}** – {kuvaus}\n"
+
+            if len(komento_teksti) > 1024:
+                chunk_size = 1024
+                chunks = [komento_teksti[i:i+chunk_size] for i in range(0, len(komento_teksti), chunk_size)]
+                for idx, chunk in enumerate(chunks):
+                    embed.add_field(name=f"Komennot (osa {idx+1})", value=chunk, inline=False)
+            else:
+                embed.add_field(name="Kaikki komennot", value=komento_teksti, inline=False)
+
+        embed.set_footer(text=f"TerasBot v2.5 | Pyytaja: {interaction.user.name}")
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+
+    @app_commands.command(name="ping", description="Tarkista botin vasteaika")
+    async def ping(self, interaction: discord.Interaction):
+        latency = self.bot.latency
+        
+        if math.isnan(latency) or math.isinf(latency):
+            return await interaction.response.send_message(
+                "Vasteaikaa lasketaan vielä... Kokeile sekunnin kuluttua uudelleen!", 
+                ephemeral=True
+            )
+            
+        latenssi = round(latency * 1000)
+        vari = 0x2ecc71 if latenssi < 150 else 0xe74c3c
+        
+        embed = discord.Embed(
+            title="Pong!",
+            description=f"Botin vasteaika: **{latenssi}ms**",
+            color=vari
+        )
+        await interaction.response.send_message(embed=embed)
+
+    @app_commands.command(name="palaute", description="Laheta palautetta botin kehittajalle")
+    @app_commands.describe(viesti="Kirjoita tähän palautteesi, kehitysehdotuksesi tai raporttisi")
+    async def palaute(self, interaction: discord.Interaction, viesti: str):
+        await interaction.response.defer(ephemeral=True)
+        
+        app_info = await self.bot.application_info()
+        
+        if app_info.team:
+            kehittaja = app_info.team.owner
+            if not kehittaja:
+                kehittaja = app_info.team.members[0].user
+        else:
+            kehittaja = app_info.owner
+        
+        embed = discord.Embed(
+            title="Uusi palaute TerasBotista",
+            description=viesti,
+            color=discord.Color.blue(),
+            timestamp=discord.utils.utcnow()
+        )
+        embed.set_footer(text=f"Lahettaja: {interaction.user.name} ({interaction.user.id})")
+        
+        try:
+            await kehittaja.send(embed=embed)
+            await interaction.followup.send("Kiitos palautteesta! Se on toimitettu kehittäjän DM:ään.", ephemeral=True)
+        except discord.Forbidden:
+            await interaction.followup.send("Palautetta ei voitu toimittaa, koska kehittäjän DM-viestit ovat suljettuina.", ephemeral=True)
+        except Exception as e:
+            await interaction.followup.send(f"Lahetys epaonnistui virheen vuoksi. (Virhe: {str(e)[:40]})", ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(Info(bot))
